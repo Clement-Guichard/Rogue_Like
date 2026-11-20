@@ -4,24 +4,56 @@ import random
 
 import pygame
 
-from config import LARGEUR_ECRAN, HAUTEUR_ECRAN, FPS, DT_MAX
+from config import PART_ECRAN, TAILLE_CASE, FPS, DT_MAX
 from jeu.etage import Etage
 from jeu.entites import Joueur
+from jeu.images import charger_images
 
 
 class Jeu:
     def __init__(self):
         pygame.init()
-        self.ecran = pygame.display.set_mode((LARGEUR_ECRAN, HAUTEUR_ECRAN))
+        # Taille de la fenêtre : PART_ECRAN de l'écran du joueur, arrondie à
+        # un nombre entier de cases. display.Info(), appelé AVANT set_mode,
+        # donne la résolution du bureau.
+        info = pygame.display.Info()
+        self.largeur_grille = int(info.current_w * PART_ECRAN) // TAILLE_CASE
+        self.hauteur_grille = int(info.current_h * PART_ECRAN) // TAILLE_CASE
+        self.ecran = pygame.display.set_mode(
+            (self.largeur_grille * TAILLE_CASE, self.hauteur_grille * TAILLE_CASE))
         self.horloge = pygame.time.Clock()
+        self.images = charger_images()   # une seule fois, après set_mode
         self.en_cours = True
-        self.nouvel_etage()
+        self.nouvelle_partie()
 
-    def nouvel_etage(self):
-        graine = random.randrange(1_000_000)
-        pygame.display.set_caption(f"Rogue Like - graine {graine}")
-        self.etage = Etage(numero=1, rng=random.Random(graine))
+    def nouvelle_partie(self):
+        # Une seule graine pour toute la partie : chaque étage tire ses
+        # nombres à la suite dans le même générateur. Rejouer la graine
+        # redonne donc la même suite d'étages.
+        self.graine = random.randrange(1_000_000)
+        self.rng = random.Random(self.graine)
+        self.etage = None
+        self.etage_suivant()
+
+    def etage_suivant(self):
+        """Crée l'étage suivant. Le joueur y arrive à l'endroit exact de
+        l'escalier qu'il vient de prendre : les étages sont « empilés ».
+        Après le dernier étage, la partie se termine."""
+        if self.etage is None:              # tout premier étage
+            numero, depart = 1, None        # None = départ au centre
+        elif self.etage.est_dernier():      # escalier rouge : fin de partie
+            print("Vous êtes sorti du donjon !")
+            self.en_cours = False           # la boucle s'arrête, la fenêtre se ferme
+            return
+        else:
+            numero = self.etage.numero + 1
+            depart = self.etage.escalier
+
+        self.etage = Etage(numero, self.rng, self.images,
+                           self.largeur_grille, self.hauteur_grille, depart)
         self.joueur = Joueur(self.etage.centre_case(self.etage.depart))
+        pygame.display.set_caption(
+            f"Rogue Like - graine {self.graine} - étage {numero}")
 
     def gerer_evenements(self):
         for evenement in pygame.event.get():
@@ -30,11 +62,14 @@ class Jeu:
             elif evenement.type == pygame.KEYDOWN:
                 if evenement.key == pygame.K_ESCAPE:
                     self.en_cours = False
-                elif evenement.key == pygame.K_r:   # outil de test
-                    self.nouvel_etage()
+                elif evenement.key == pygame.K_r:   # outil de test : descendre sans marcher
+                    self.etage_suivant()
 
     def mettre_a_jour(self, dt):
         self.joueur.mettre_a_jour(dt, self.etage)
+        # Le joueur a atteint l'escalier : on descend.
+        if self.etage.touche_escalier(self.joueur.hitbox):
+            self.etage_suivant()
 
     def dessiner(self):
         self.etage.dessiner(self.ecran)
