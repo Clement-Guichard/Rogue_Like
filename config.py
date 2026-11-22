@@ -18,9 +18,131 @@ TAILLE_BLOC = TAILLE_BLOC_PACK * ECHELLE   # un bloc de roche fait 40 px à l'é
 FPS = 60
 DT_MAX = 0.05             # pas de temps maximal par image, en secondes
 
+# --- Vitesses ---
+# Chaque entité a une statistique de vitesse, relative au joueur (1).
+# Vitesse réelle en pixels par seconde = vitesse × VITESSE_REFERENCE.
+VITESSE_REFERENCE = 225       # px/s pour une vitesse de 1
+
 # --- Joueur ---
-TAILLE_HITBOX_JOUEUR = 26     # en pixels, plus petit qu'une case pour passer les couloirs
-VITESSE_JOUEUR = 225          # en pixels par seconde (environ 5,6 cases/s)
+HITBOX_JOUEUR = (10, 6)       # px du pack : base du corps (images de marche 20 × 24)
+ECHELLE_JOUEUR = 2            # entier conseillé (pixels nets) : 40 × 48 px à l'écran
+VITESSE_JOUEUR = 1            # la référence
+PV_JOUEUR = 100
+JOUEUR_INVINCIBLE = True      # en développement : les PV baissent mais le joueur ne meurt pas
+
+XP_MAX = 200                  # l'XP du joueur ne dépasse pas cette valeur
+# Statistique de dégâts du joueur (comme celle des monstres), indépendante de
+# l'arme : DEGATS_BASE_JOUEUR, + 1 tous les XP_PAR_DEGAT points d'XP.
+# Un coup inflige : dégâts de l'arme + dégâts du joueur (puis − défense du monstre).
+DEGATS_BASE_JOUEUR = 0
+XP_PAR_DEGAT = 50             # 0 XP : +0 ; 50 : +1 ; 100 : +2 ; 150 : +3 ; 200 : +4
+
+# --- Loot (page 2 du document de Clément) ---
+# Ce que laisse un monstre dépend du produit C × T (classe × type) :
+#   XP = XP_PAR_CT × C × T, donnée directement au joueur ;
+#   potions : petites si C×T < CT_POTION_MOYENNE, moyennes jusqu'à
+#   CT_POTION_GRANDE exclu, grandes au-delà ; 1 ou 2 au hasard, toujours 2
+#   à partir de CT_DEUX_POTIONS. Les armes viendront plus tard.
+XP_PAR_CT = 2
+CT_POTION_MOYENNE = 4
+CT_POTION_GRANDE = 8
+CT_DEUX_POTIONS = 12
+SOIN_POTIONS = {"petite": 10, "moyenne": 25, "grande": 50}   # PV rendus (valeurs provisoires)
+HITBOX_POTION = (40, 40)      # px à l'écran : zone où le joueur la ramasse (centrée sur la potion)
+# Durée de vie des objets au sol (en secondes depuis leur apparition) :
+CLIGNOTEMENT_LENT = 5.0       # dès 5 s : clignote doucement (visible 2 temps sur 3)
+CLIGNOTEMENT_RAPIDE = 8.0     # dès 8 s : clignote vite (visible 1 temps sur 3)
+DUREE_VIE_ITEM = 10.0         # à 10 s : disparaît
+DUREE_TEMPS_CLIGNOTEMENT = 0.15   # s : durée d'un « temps » du clignotement
+ECHELLE_ITEMS = 2             # images de potions 10 × 11 → 20 × 22 px à l'écran
+
+# --- Coup d'épée du joueur (touche A) ---
+DEGATS_EPEE = 7               # dégâts de l'arme, auxquels s'ajoutent ceux du joueur
+DUREE_IMAGE_ATTAQUE = 0.08    # s par image : le coup dure 4 × 0,08 = 0,32 s
+IMAGES_FRAPPE = (2, 3)        # images du coup où l'épée est devant lui (numérotées à partir de 0)
+# Zone de frappe : un rectangle devant le joueur, mesuré depuis le milieu de
+# ses pieds. Les hitbox des monstres sont à leurs pieds : la zone monte donc
+# bien au-dessus des pieds du joueur, là où passe l'épée (au-dessus de sa tête
+# puis devant lui), pour toucher aussi un monstre placé en haut ou en bas.
+PORTEE_EPEE = 45              # px : de l'axe du joueur jusqu'au bout de la zone
+ZONE_EPEE_HAUT = 60           # px : la zone monte jusqu'à 60 px au-dessus de ses pieds
+ZONE_EPEE_BAS = 25            # px : et descend jusqu'à 25 px en dessous
+AFFICHER_ZONE_EPEE = False    # True pour voir le contour de la zone de frappe (réglages)
+
+# --- Monstres (tous types) ---
+# Statistiques tirées du document « Statistiques monstres » de Clément.
+# Chaque espèce a une CLASSE (1 à 4) et plusieurs TYPES (1 à 4, appelés
+# « puissance » dans le code). Pour chaque type, STATS_… donne :
+#   (PV, défense, dégâts, vitesse)
+# La vitesse est relative au joueur (1). La défense est enregistrée mais ne
+# sert pas encore : elle sera utilisée par le combat (étape 4).
+# Les probabilités d'apparition (selon la classe, le type et l'étage) sont
+# calculées dans jeu/niveau/apparitions.py.
+#
+# Chaque monstre a aussi une ÉCHELLE qui dépend de son type (ECHELLES_…) :
+# les plus puissants sont un peu plus gros. Les hitbox sont données en
+# pixels DU PACK et multipliées par l'échelle.
+# Attention : une échelle non entière (2,25…) rend les pixels un peu
+# irréguliers (certains font 2 pixels d'écran, d'autres 3).
+DISTANCE_DETECTION = 350      # px de chemin : plus près, le monstre poursuit le joueur
+DISTANCE_ABANDON = 600        # px de chemin : plus loin, il abandonne la poursuite
+DELAI_CARTE_CHEMINS = 0.15    # s entre deux calculs de la carte des distances
+DUREE_IMAGE_ANIMATION = 0.15  # s par image d'animation
+RECHARGE_MONSTRES = 3.0       # s entre deux attaques au contact (provisoire, tous les monstres)
+PORTEE_MONSTRES = 20          # px : écart max avec le joueur pour l'attaquer au contact
+
+# --- Slimes (classe 1) : mini, moyen, gros, gros slime de feu ---
+STATS_SLIME = {               # type: (PV, défense, dégâts, vitesse)
+    1: (3, 3, 2, 0.2),
+    2: (5, 3, 3, 0.2),
+    3: (7, 3, 4, 0.2),
+    4: (10, 3, 5, 0.4),
+}
+HITBOX_SLIME = (18, 9)        # px du pack : base du corps (image 39 × 26)
+ECHELLES_SLIME = {1: 2, 2: 2.25, 3: 2.5, 4: 2.75}
+
+# --- Basilics (classe 1) : marron, bleu, bleu aux yeux rouges ---
+STATS_BASILIC = {
+    1: (5, 3, 3, 0.4),
+    2: (8, 3, 4, 0.4),
+    3: (12, 3, 7, 0.6),
+}
+HITBOX_BASILIC = (15, 8)      # px du pack : base du corps (image 25 × 25)
+ECHELLES_BASILIC = {1: 2, 2: 2.25, 3: 2.5}
+
+# --- Fantômes (classe 2) : gris, sombre ---
+STATS_FANTOME = {
+    1: (6, 6, 3, 0.4),
+    2: (12, 6, 5, 0.4),
+}
+HITBOX_FANTOME = (12, 7)      # px du pack : base du corps (image 19 × 28)
+ECHELLES_FANTOME = {1: 2, 2: 2.25}
+
+# --- Squelettes (classe 2) : petit, couronné or, couronné bleu, bleu aux yeux rouges ---
+STATS_SQUELETTE = {
+    1: (10, 3, 3, 0.6),
+    2: (12, 3, 4, 0.6),
+    3: (13, 4, 5, 0.6),
+    4: (15, 4, 8, 0.6),
+}
+HITBOX_SQUELETTE = (12, 7)    # px du pack : base du corps (image 19 × 20)
+ECHELLES_SQUELETTE = {1: 3, 2: 3.25, 3: 3.5, 4: 3.75}   # plus grands que les autres
+
+# --- Minotaures (classe 3) : marron, bleu, rouge ---
+STATS_MINOTAURE = {
+    1: (15, 5, 7, 0.6),
+    2: (17, 6, 10, 0.6),
+    3: (20, 7, 15, 0.6),
+}
+HITBOX_MINOTAURE = (15, 8)    # px du pack : base du corps (image 31 × 24)
+ECHELLES_MINOTAURE = {1: 2, 2: 2.25, 3: 2.5}
+
+# --- Dragon (classe 4) : seul monstre du dernier étage ---
+STATS_DRAGON = {
+    1: (50, 10, 15, 0.6),
+}
+HITBOX_DRAGON = (40, 14)      # px du pack : base du corps (image 70 × 73)
+ECHELLES_DRAGON = {1: 2}
 
 # --- Types de cases (ce que contient grille[ligne][colonne]) ---
 MUR = 0
@@ -28,7 +150,8 @@ SOL = 1
 ESCALIER = 2
 
 # --- Partie ---
-NB_ETAGES = 5                 # prendre l'escalier du dernier étage termine la partie
+NB_ETAGES = 6                 # 5 étages de monstres + le 6e, avec seulement le dragon ;
+                              # prendre l'escalier du dernier étage termine la partie
 
 # --- Génération ---
 MARGE_BORD = 3                # cases de roche entre le bord de la fenêtre et la zone jouable
@@ -44,7 +167,7 @@ EPAISSEUR_MUR_MIN = 30        # mur le plus fin possible
 LARGEUR_PASSAGE_MIN = 60      # couloir le plus étroit possible
 DEGAGEMENT_MUR = 40           # espace libre minimal entre un monstre/décor et un mur
 ECART_MIN = 80                # écart minimal entre deux monstres (ou deux décors)
-DISTANCE_MIN_MONSTRES = 240   # chemin minimal entre le départ et un monstre
+DISTANCE_MIN_MONSTRES = 450   # chemin minimal départ → monstre (au-delà de DISTANCE_DETECTION)
 NB_MONSTRES_MIN = 5
 NB_MONSTRES_MAX = 10
 NB_DECORS_MIN = 25            # petits éléments de décor (herbes, os…), sans collision
@@ -56,4 +179,8 @@ PROBA_VEINE_OR = 0                # part des murs décorés d'une veine d'or (0.
 TAILLE_ESCALIER = 28              # côté du carré d'escalier, en pixels
 COULEUR_ESCALIER = (230, 190, 60) # provisoire, pas encore de sprite
 COULEUR_SORTIE = (200, 40, 40)    # escalier du dernier étage
-COULEUR_JOUEUR = (40, 110, 220)   # provisoire, carré bleu
+COULEUR_XP = (232, 190, 92)       # barre d'XP (l'or de la garde de l'épée)
+COULEUR_ZONE_EPEE = (255, 220, 80)  # contour de la zone de frappe (AFFICHER_ZONE_EPEE)
+COULEUR_PV = (195, 60, 64)        # barre de PV
+COULEUR_FOND_BARRE = (43, 34, 42)
+COULEUR_TEXTE = (235, 235, 235)

@@ -3,8 +3,10 @@
 Ce fichier n'utilise pas Pygame : il ne manipule que des listes et des
 nombres. On peut donc le tester sans ouvrir de fenêtre.
 
-Convention : une case est désignée par (colonne, ligne), c'est-à-dire (x, y).
-La grille est une liste de lignes, donc on y accède avec grille[ligne][colonne].
+Étapes (voir generer_etage, tout en bas) :
+  1. poser_massifs : une zone libre où l'on pose des massifs de roche ;
+  2. nettoyer      : on retire murs trop fins, passages trop étroits, sol isolé ;
+  3. on place l'escalier, les monstres et les décors.
 
 Les distances de config.py sont en PIXELS (largeur d'un couloir, écart
 entre monstres…) : elles ne dépendent pas de la taille des cases. On les
@@ -12,17 +14,15 @@ convertit ici en nombre de cases avec en_cases().
 """
 
 import math
-from collections import deque
 
 from config import (MUR, SOL, ESCALIER, TAILLE_CASE, MARGE_BORD, SOL_MIN,
                     SOL_MAX, LARGEUR_PASSAGE_MIN, EPAISSEUR_MUR_MIN,
                     TAILLE_MASSIF, LONGUEUR_MASSIF, PART_MASSIFS_BORD,
                     PERSISTANCE, DEGAGEMENT_MUR, ECART_MIN,
-                    TAILLE_HITBOX_JOUEUR, NB_MONSTRES_MIN, NB_MONSTRES_MAX,
+                    HITBOX_JOUEUR, ECHELLE_JOUEUR, NB_MONSTRES_MIN, NB_MONSTRES_MAX,
                     DISTANCE_MIN_MONSTRES, NB_DECORS_MIN, NB_DECORS_MAX)
-
-# Les 4 déplacements possibles d'une case à sa voisine : droite, gauche, bas, haut
-DIRECTIONS = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+from jeu.niveau.grille import (VOISINES_4, cases_libres, entouree_de_sol,
+                               parcours_en_largeur)
 
 
 def en_cases(pixels):
@@ -35,14 +35,14 @@ PASSAGE = en_cases(LARGEUR_PASSAGE_MIN)              # passage le plus étroit, 
 EPAISSEUR = en_cases(EPAISSEUR_MUR_MIN)              # mur le plus fin, en cases
 MASSIF_MIN, MASSIF_MAX = (en_cases(t) for t in TAILLE_MASSIF)
 RAYON_MUR = en_cases(DEGAGEMENT_MUR)                 # sol exigé autour d'un élément
-RAYON_JOUEUR = en_cases(TAILLE_HITBOX_JOUEUR / 2)    # sol exigé autour du départ/escalier
+RAYON_JOUEUR = en_cases(max(HITBOX_JOUEUR) * ECHELLE_JOUEUR / 2)   # sol exigé autour de l'escalier
 RAYON_DEPART = PASSAGE                               # zone toujours libre autour du départ
 ECART = en_cases(ECART_MIN)                          # écart entre deux éléments
 DISTANCE_MONSTRES = en_cases(DISTANCE_MIN_MONSTRES)  # en pas de chemin
 ESSAIS_MAX = 20                                      # tentatives pour tomber dans [SOL_MIN, SOL_MAX]
 
 
-# --- Outils sur la grille ---
+# --- Outils sur la zone jouable ---
 
 def cases_interieures(largeur, hauteur):
     """Toutes les cases de la zone jouable (la grille moins la marge)."""
@@ -56,19 +56,7 @@ def proportion_sol(grille):
     return sum(grille[y][x] != MUR for x, y in interieur) / len(interieur)
 
 
-def zone_accessible(grille, depart):
-    """Ensemble des cases de sol qu'on peut atteindre depuis `depart`."""
-    vues = {depart}
-    file = deque([depart])
-    while file:
-        x, y = file.popleft()
-        for dx, dy in DIRECTIONS:
-            voisin = (x + dx, y + dy)
-            if grille[voisin[1]][voisin[0]] != MUR and voisin not in vues:
-                vues.add(voisin)
-                file.append(voisin)
-    return vues
-
+# --- Nettoyage ---
 
 def ouverture(grille, valeur, cote):
     """Supprime les morceaux trop fins d'une matière (sol ou mur).
@@ -99,7 +87,7 @@ def ouverture(grille, valeur, cote):
 def reboucher_isoles(grille, depart):
     """Transforme en roche le sol qu'on ne peut pas atteindre depuis le
     départ. Renvoie le nombre de cases changées."""
-    accessible = zone_accessible(grille, depart)
+    accessible = parcours_en_largeur(depart, cases_libres(grille), VOISINES_4)
     changees = 0
     for x, y in cases_interieures(len(grille[0]), len(grille)):
         if grille[y][x] != MUR and (x, y) not in accessible:
@@ -164,28 +152,30 @@ def poser_massifs(largeur, hauteur, rng, depart):
             x, y = rng.randint(xmin, xmax), rng.randint(ymin, ymax)
 
         copie = [ligne[:] for ligne in grille]      # pour annuler si refusé
-        dx, dy = rng.choice(DIRECTIONS)
+        dx, dy = rng.choice(VOISINES_4)
         for _ in range(rng.randint(*LONGUEUR_MASSIF)):
             for cy in range(y, y + cote):
                 for cx in range(x, x + cote):
                     grille[cy][cx] = MUR
             if rng.random() > PERSISTANCE:
-                dx, dy = rng.choice(DIRECTIONS)
+                dx, dy = rng.choice(VOISINES_4)
             if xmin <= x + dx <= xmax and ymin <= y + dy <= ymax:
                 x, y = x + dx, y + dy
 
-        depart_libre = all(grille[cy][cx] == SOL for cx, cy in zone_depart)
-        nouveau_nb = sum(grille[cy][cx] == SOL for cx, cy in interieur)
-        if not depart_libre or len(zone_accessible(grille, depart)) != nouveau_nb:
-            grille = copie                          # refusé : on annule
+        # Massif accepté si la zone du départ reste libre ET si tout le sol
+        # reste d'un seul tenant (le parcours depuis le départ atteint
+        # toutes les cases de sol).
+        sol = {(cx, cy) for cx, cy in interieur if grille[cy][cx] == SOL}
+        depart_libre = all(case in sol for case in zone_depart)
+        if depart_libre and len(parcours_en_largeur(depart, sol, VOISINES_4)) == len(sol):
+            nb_sol = len(sol)
         else:
-            nb_sol = nouveau_nb
+            grille = copie                          # refusé : on annule
     return grille
 
 
 def creer_caverne(largeur, hauteur, rng, depart=None):
-    """Crée la grille d'un étage : massifs de roche, puis nettoyage (murs
-    trop fins, passages trop étroits, sol isolé).
+    """Crée la grille d'un étage : massifs de roche, puis nettoyage.
 
     Si la proportion de sol finale sort de [SOL_MIN, SOL_MAX], on recommence
     (le générateur aléatoire continue sa suite : une même graine redonne
@@ -203,40 +193,7 @@ def creer_caverne(largeur, hauteur, rng, depart=None):
     return grille, depart
 
 
-def calculer_distances(grille, depart):
-    """Parcours en largeur (BFS) depuis la case de départ.
-
-    Renvoie un dictionnaire {case: distance en nombre de pas} contenant
-    TOUTES les cases accessibles. Une case absente du dictionnaire est
-    donc inaccessible.
-    """
-    distances = {depart: 0}
-    file = deque([depart])          # file d'attente des cases à explorer
-
-    while file:
-        x, y = file.popleft()       # on prend la plus ancienne case ajoutée
-        for dx, dy in DIRECTIONS:
-            voisin = (x + dx, y + dy)
-            vx, vy = voisin
-            # Pas de test de sortie de grille : la bordure est toujours en mur.
-            if grille[vy][vx] != MUR and voisin not in distances:
-                distances[voisin] = distances[(x, y)] + 1
-                file.append(voisin)
-
-    return distances
-
-
-def entouree_de_sol(grille, case, rayon):
-    """Vrai si toutes les cases à moins de `rayon` cases de `case`
-    (diagonales comprises) sont du sol."""
-    x, y = case
-    hauteur, largeur = len(grille), len(grille[0])
-    if not (rayon <= x < largeur - rayon and rayon <= y < hauteur - rayon):
-        return False
-    return all(grille[y + dy][x + dx] != MUR
-               for dy in range(-rayon, rayon + 1)
-               for dx in range(-rayon, rayon + 1))
-
+# --- Placement des éléments ---
 
 def ecart_cases(a, b):
     """Écart entre deux cases, diagonales comprises : 1 = voisines."""
@@ -281,18 +238,15 @@ def generer_etage(largeur, hauteur, rng, depart=None):
       cases_decors    : liste des cases où poser un petit élément de décor
     """
     grille, depart = creer_caverne(largeur, hauteur, rng, depart)
-    distances = calculer_distances(grille, depart)
+    distances = parcours_en_largeur(depart, cases_libres(grille), VOISINES_4)
 
     # Escalier : la case la plus éloignée du départ (en chemin), parmi celles
-    # où le joueur tient sans toucher de mur. Il y arrivera à l'étage suivant.
+    # où le joueur tient sans toucher de mur. Elle est choisie parmi les
+    # cases atteintes par le parcours : l'escalier est donc forcément
+    # accessible (exigence du cahier des charges), sans autre vérification.
     possibles = [c for c in distances if entouree_de_sol(grille, c, RAYON_JOUEUR)]
     escalier = max(possibles, key=distances.get)
-    ex, ey = escalier
-    grille[ey][ex] = ESCALIER
-
-    # Vérification demandée dans le cahier des charges.
-    if escalier not in calculer_distances(grille, depart):
-        raise RuntimeError("Escalier inaccessible : génération à corriger")
+    grille[escalier[1]][escalier[0]] = ESCALIER
 
     # Règles de placement des monstres et des décors :
     #  1. assez loin des murs (DEGAGEMENT_MUR) ;

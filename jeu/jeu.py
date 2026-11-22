@@ -1,13 +1,30 @@
-"""Classe Jeu : la boucle principale (événements → mise à jour → dessin)."""
+"""Classe Jeu : la fenêtre et la boucle principale
+(événements → mise à jour → dessin), 60 fois par seconde.
 
+Organisation du dossier jeu/ :
+  jeu.py         cette boucle
+  images.py      chargement des images du pack
+  interface.py   barres de PV et d'XP (puis menus)
+  niveau/        grille, génération aléatoire, classe Etage
+  entites/       Entite, Personnage, Joueur, items (potions, loot),
+                 et monstres/ (un fichier par espèce)
+"""
+
+import math
 import random
 
 import pygame
 
-from config import PART_ECRAN, TAILLE_CASE, FPS, DT_MAX
-from jeu.etage import Etage
-from jeu.entites import Joueur
+from config import (PART_ECRAN, TAILLE_CASE, FPS, DT_MAX, DELAI_CARTE_CHEMINS,
+                    DISTANCE_ABANDON)
+from jeu.entites.items import loot
+from jeu.entites.joueur import Joueur
+from jeu.entites.monstres import separer_monstres
 from jeu.images import charger_images
+from jeu.interface import dessiner_interface
+from jeu.niveau.etage import Etage
+from jeu.niveau.grille import (VOISINES_8, case_du_point, centre_case,
+                               parcours_en_largeur)
 
 
 class Jeu:
@@ -23,8 +40,11 @@ class Jeu:
             (self.largeur_grille * TAILLE_CASE, self.hauteur_grille * TAILLE_CASE))
         self.horloge = pygame.time.Clock()
         self.images = charger_images()   # une seule fois, après set_mode
+        self.police = pygame.font.Font(None, 24)   # None = police par défaut de Pygame
         self.en_cours = True
         self.nouvelle_partie()
+
+    # --- Partie et étages ---
 
     def nouvelle_partie(self):
         # Une seule graine pour toute la partie : chaque étage tire ses
@@ -32,6 +52,11 @@ class Jeu:
         # redonne donc la même suite d'étages.
         self.graine = random.randrange(1_000_000)
         self.rng = random.Random(self.graine)
+        # Un second générateur pour le loot : si le loot tirait ses nombres
+        # dans self.rng, tuer un monstre de plus changerait les étages
+        # suivants, et une même graine ne redonnerait plus les mêmes étages.
+        self.rng_loot = random.Random(self.graine + 1)
+        self.joueur = None                  # créé avec le premier étage
         self.etage = None
         self.etage_suivant()
 
@@ -51,9 +76,18 @@ class Jeu:
 
         self.etage = Etage(numero, self.rng, self.images,
                            self.largeur_grille, self.hauteur_grille, depart)
-        self.joueur = Joueur(self.etage.centre_case(self.etage.depart))
+        # Le joueur est créé une seule fois par partie : il garde ses PV et
+        # son XP d'un étage à l'autre. Aux étages suivants, on le déplace.
+        if self.joueur is None:
+            self.joueur = Joueur(centre_case(self.etage.depart), self.images)
+        else:
+            self.joueur.hitbox.center = centre_case(self.etage.depart)
+        self.carte = {}                     # carte des distances au joueur
+        self.minuterie_carte = 0.0          # 0 : à calculer dès la 1re image
         pygame.display.set_caption(
             f"Rogue Like - graine {self.graine} - étage {numero}")
+
+    # --- Les trois temps de chaque image ---
 
     def gerer_evenements(self):
         for evenement in pygame.event.get():
@@ -62,18 +96,93 @@ class Jeu:
             elif evenement.type == pygame.KEYDOWN:
                 if evenement.key == pygame.K_ESCAPE:
                     self.en_cours = False
+                elif evenement.key == pygame.K_a:   # coup d'épée
+                    self.joueur.attaquer()
                 elif evenement.key == pygame.K_r:   # outil de test : descendre sans marcher
                     self.etage_suivant()
 
     def mettre_a_jour(self, dt):
-        self.joueur.mettre_a_jour(dt, self.etage)
+        # Le joueur ne traverse pas les monstres…
+        self.joueur.mettre_a_jour(dt, self.etage, [m.hitbox for m in self.etage.monstres])
+        # Son épée frappe ; les monstres tombés à 0 PV laissent leur loot
+        # puis disparaissent. On reconstruit la liste avec seulement les
+        # vivants (retirer des éléments d'une liste pendant qu'on la
+        # parcourt cause des oublis).
+        self.joueur.frapper(self.etage.monstres)
+        for monstre in self.etage.monstres:
+            if monstre.est_mort():
+                xp, potions = loot(monstre, self.images, self.rng_loot, self.etage)
+                self.joueur.gagner_xp(xp)
+                self.etage.items.extend(potions)
+        self.etage.monstres = [m for m in self.etage.monstres if not m.est_mort()]
+        monstres = self.etage.monstres
+
+        self.ramasser_items(dt)
+
+        # La carte des distances n'est recalculée que toutes les
+        # DELAI_CARTE_CHEMINS secondes : les monstres suivent une carte
+        # vieille d'un dixième de seconde au plus, personne ne le remarque,
+        # et le calcul ne ralentit pas le jeu.
+        self.minuterie_carte -= dt
+        if self.minuterie_carte <= 0:
+            self.calculer_carte()
+            self.minuterie_carte = DELAI_CARTE_CHEMINS
+
+        # … et chaque monstre ne traverse ni le joueur ni les autres monstres.
+        for monstre in monstres:
+            obstacles = [self.joueur.hitbox] + [m.hitbox for m in monstres if m is not monstre]
+            monstre.mettre_a_jour(dt, self.etage, self.carte, self.joueur, obstacles)
+        separer_monstres(monstres, self.etage)
+
         # Le joueur a atteint l'escalier : on descend.
         if self.etage.touche_escalier(self.joueur.hitbox):
             self.etage_suivant()
 
+    def ramasser_items(self, dt):
+        """Anime les objets au sol ; ceux que le joueur touche font leur
+        effet. Un objet dont appliquer() renvoie True est ramassé (il
+        disparaît) ; sinon il reste (potion alors que les PV sont pleins).
+        Un objet resté trop longtemps au sol disparaît aussi."""
+        restants = []
+        for item in self.etage.items:
+            item.mettre_a_jour(dt)
+            if item.est_expire():
+                continue                    # trop vieux : on ne le garde pas
+            if item.hitbox.colliderect(self.joueur.hitbox) and item.appliquer(self.joueur):
+                continue                    # ramassé : on ne le garde pas
+            restants.append(item)
+        self.etage.items = restants
+
+    def calculer_carte(self):
+        """Carte des distances au joueur (aussi appelée carte de Dijkstra
+        ou champ de flux).
+
+        Au lieu de calculer un chemin pour chaque monstre, on fait UN SEUL
+        parcours en largeur en partant du joueur. On obtient, pour chaque
+        case praticable, le nombre de pas qui la sépare du joueur. Un
+        monstre n'a plus qu'à aller vers sa case voisine la plus proche :
+        il descend la « pente » jusqu'au joueur, en contournant les murs.
+        Le coût ne dépend donc pas du nombre de monstres.
+        On s'arrête à la distance où les monstres abandonnent la poursuite :
+        inutile de calculer plus loin.
+        """
+        case_joueur = case_du_point(*self.joueur.hitbox.center)
+        pas_max = math.ceil(DISTANCE_ABANDON / TAILLE_CASE)
+        self.carte = parcours_en_largeur(case_joueur, self.etage.praticables,
+                                         VOISINES_8, pas_max)
+
     def dessiner(self):
         self.etage.dessiner(self.ecran)
-        self.joueur.dessiner(self.ecran)
+        # Les objets sont au sol : dessinés avant (donc sous) les personnages.
+        for item in self.etage.items:
+            item.dessiner(self.ecran)
+        # Monstres et joueur triés selon le bas de leur hitbox : celui qui est
+        # plus bas à l'écran est dessiné en dernier, donc devant. Ça donne
+        # l'impression de profondeur quand un slime passe devant le joueur.
+        entites = self.etage.monstres + [self.joueur]
+        for entite in sorted(entites, key=lambda e: e.hitbox.bottom):
+            entite.dessiner(self.ecran)
+        dessiner_interface(self.ecran, self.police, self.joueur)
         pygame.display.flip()
 
     def lancer(self):
