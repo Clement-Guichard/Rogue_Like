@@ -1,0 +1,254 @@
+"""Attaques à distance (des monstres, et plus tard du joueur).
+
+AttaqueDistance   la DESCRIPTION d'une attaque à distance : liste de sprites,
+                  portée, taille, vitesse. Une seule par sorte d'attaque, partagée
+                  par tous ceux qui l'utilisent (comme une fiche).
+Projectile        un tir EN VOL : il naît d'une AttaqueDistance à chaque tir.
+
+Un projectile part du centre de la hitbox de celui qui tire et file en
+ligne droite dans une des 8 directions (horizontale, verticale, diagonale).
+Il disparaît quand il :
+  - touche une de ses cibles (il lui fait ses dégâts),
+  - touche un mur,
+  - a parcouru sa portée (il s'estompe à la fin de sa course).
+
+Comme pour les personnages, sa hitbox est au niveau du SOL (le plan des
+pieds) : c'est elle qui touche les murs et les hitbox des cibles. L'image,
+elle, est dessinée plus haut (`hauteur`), à hauteur du corps de celui qui
+tire : on a l'impression qu'il vole, alors qu'en réalité c'est son
+« ombre » au sol qui sert aux collisions.
+
+Rémanence : une attaque a une LISTE de sprites. Le premier est la « tête »
+du projectile (la seule partie qui a une hitbox et fait des dégâts). À
+chaque image du jeu, la tête avance, et l'endroit qu'elle quitte est
+redessiné avec le sprite suivant de la liste ; une image plus tard, avec
+le suivant encore, et ainsi de suite. Arrivée au bout de la liste, l'image
+disparaît. On obtient une traînée derrière la tête. Avec un seul sprite
+dans la liste, il n'y a pas de traînée.
+L'attribut `espacement` de l'attaque permet de n'enregistrer la position
+de la tête qu'une image sur N : les images de la traînée sont plus
+écartées et restent N fois plus longtemps, la rémanence est plus longue.
+"""
+
+import math
+from collections import deque
+from dataclasses import dataclass
+
+import pygame
+
+from config import VITESSE_REFERENCE, VITESSE_TIR, HITBOX_PROJECTILE, DEBUT_ESTOMPE
+from jeu.entites.entite import Entite
+
+PAS_SIMULATION = 3          # px : pas de la simulation de trajectoire (voir trajectoire_touche)
+
+
+def sprites(cle, nombre=1):
+    """Clés de la liste de sprites d'une attaque : la tête, puis les images
+    de rémanence. sprites("fantome3", 3) -> ("fantome3", "fantome3_2",
+    "fantome3_3") ; sprites("slime1") -> ("slime1",).
+    On renvoie un tuple (une liste qu'on ne peut plus modifier) : il doit
+    l'être, puisque AttaqueDistance est figée."""
+    return (cle,) + tuple(f"{cle}_{k}" for k in range(2, nombre + 1))
+
+
+# @dataclass écrit pour nous le constructeur __init__ à partir de la liste
+# des attributs ci-dessous : AttaqueDistance(sprites("feu"), portee=450, taille=5).
+# Un attribut avec une valeur (taille = 1) est facultatif : c'est sa valeur
+# par défaut. frozen=True interdit de modifier l'objet une fois créé : il
+# est partagé par tous les monstres d'une espèce, aucun ne doit pouvoir le
+# changer pour les autres par erreur.
+@dataclass(frozen=True)
+class AttaqueDistance:
+    sprites: tuple                  # clés de ses animations dans images["projectiles"] :
+                                    # la tête, puis les images de rémanence (voir sprites())
+    portee: float                   # px parcourus avant de disparaître
+    taille: float = 1               # 1 = taille naturelle ; 5 = image et hitbox 5 fois plus grandes
+    vitesse: float = VITESSE_TIR    # relative au joueur
+    espacement: int = 1             # rémanence : position enregistrée une image du jeu sur `espacement`
+    immobilisation: float = 0       # s pendant lesquelles le tireur reste sur place après avoir tiré
+
+    def hitbox(self):
+        """(largeur, hauteur) de la hitbox du projectile, selon sa taille."""
+        return tuple(round(c * self.taille) for c in HITBOX_PROJECTILE)
+
+    def preparer_images(self, images):
+        """Les animations de la liste de sprites, agrandies selon la taille :
+        une liste de planches (une planche = une liste d'images). À faire une
+        fois (à la création du tireur), pas à chaque tir. transform.scale,
+        sans lissage, garde le pixel art net."""
+        planches = [images["projectiles"][cle] for cle in self.sprites]
+        if self.taille == 1:
+            return planches
+        return [[pygame.transform.scale(image, (round(image.get_width() * self.taille),
+                                                round(image.get_height() * self.taille)))
+                 for image in planche]
+                for planche in planches]
+
+
+def orienter(images, direction):
+    """Images du projectile tournées dans `direction`.
+
+    Les dessins du pack regardent vers la droite. Pour aller à gauche, on
+    les retourne d'abord comme dans un miroir (sinon, tourné de 180°, le
+    dessin aurait la tête en bas), puis on les fait pivoter de l'angle
+    voulu. rotate() tourne dans le sens inverse des aiguilles d'une montre,
+    et l'axe Y de l'écran va vers le BAS : d'où le signe moins devant dy.
+    """
+    vers_gauche = direction.x < 0
+    angle = math.degrees(math.atan2(-direction.y, abs(direction.x)))
+    if vers_gauche:
+        images = [pygame.transform.flip(image, True, False) for image in images]
+        angle = -angle          # retourné, il faut tourner dans l'autre sens
+    return [pygame.transform.rotate(image, angle) for image in images]
+
+
+def trajectoire_touche(depart, direction, attaque, cible, etage):
+    """Vrai si un projectile de l'`attaque` tiré de `depart` dans `direction`
+    toucherait la hitbox de `cible` avant un mur et avant la fin de sa portée.
+
+    On « rejoue » le vol à l'avance : on avance une hitbox de projectile
+    de PAS_SIMULATION pixels à la fois, et on regarde ce qu'elle touche en
+    premier. Ça répond à deux questions d'un coup : le joueur est-il bien
+    dans l'axe ? Un mur est-il entre les deux ?
+    """
+    zone = pygame.FRect(0, 0, *attaque.hitbox())
+    pas = direction.normalize() * PAS_SIMULATION
+    position = pygame.Vector2(depart)
+    for _ in range(int(attaque.portee // PAS_SIMULATION) + 1):
+        zone.center = position
+        if zone.colliderect(cible.hitbox):
+            return True
+        if etage.murs_autour(zone):
+            return False
+        position += pas
+    return False
+
+
+def distance_au_bord(direction, demi_corps):
+    """Distance entre le centre du tireur et le bord de son dessin, en
+    suivant `direction` (vecteur de longueur 1).
+
+    Le dessin est un rectangle de demi-côtés (dl, dh). En partant du centre,
+    on atteint le bord gauche ou droit après dl / |dx|, le bord haut ou bas
+    après dh / |dy| ; on sort par celui qu'on atteint en PREMIER (min).
+    À l'horizontale, dy = 0 : on ne touchera jamais le haut ni le bas, d'où
+    l'infini (math.inf) pour ne pas diviser par zéro.
+    Ex. slime de 56 × 30 px : à droite 28 px, en haut 15 px, en diagonale 21 px.
+    """
+    dl, dh = demi_corps
+    vers_cote = dl / abs(direction.x) if direction.x else math.inf
+    vers_haut_bas = dh / abs(direction.y) if direction.y else math.inf
+    return min(vers_cote, vers_haut_bas)
+
+
+class Projectile(Entite):
+    def __init__(self, source, direction, attaque, images, degats, hauteur, demi_corps=(0, 0)):
+        """source : le personnage qui tire (sert au bouclier du joueur, qui
+        ne protège que de face, et à savoir qui le projectile peut toucher).
+        attaque : l'AttaqueDistance qui le décrit (portée, taille, vitesse).
+        images : ses planches (tête puis rémanence), déjà à la bonne taille,
+        tournées vers la droite.
+        hauteur : de combien de pixels l'image est dessinée au-dessus de la hitbox.
+        demi_corps : demi-largeur et demi-hauteur du dessin du tireur (voir distance_au_bord)."""
+        super().__init__(source.hitbox.center, *attaque.hitbox(), attaque.vitesse)
+        self.source = source
+        self.direction = direction.normalize()
+        self.planches = [orienter(planche, self.direction) for planche in images]
+        self.degats = degats
+        self.portee = attaque.portee
+        self.hauteur = hauteur
+        self.parcouru = 0.0         # distance déjà parcourue, en pixels
+        self.cache = distance_au_bord(self.direction, demi_corps)   # px parcourus invisible
+        self.en_vol = True          # False : la tête a touché quelque chose ou fini sa course
+        # Traînée : ce qu'était la tête aux images précédentes, du plus récent
+        # au plus ancien. traine[0] sera dessiné avec le 2e sprite de la liste,
+        # traine[1] avec le 3e, etc. Une deque (« file à deux bouts ») avec
+        # maxlen oublie toute seule l'élément le plus ancien quand elle est
+        # pleine : c'est exactement « au bout de la liste, l'image disparaît ».
+        self.traine = deque(maxlen=len(self.planches) - 1)
+        self.espacement = attaque.espacement
+        self.images_jouees = 0      # images du jeu depuis le tir (pour l'espacement)
+
+    @property
+    def fini(self):
+        """Vrai quand il n'y a plus rien à dessiner : la tête n'est plus en
+        vol et toute la traînée s'est effacée. Jeu le retire alors de l'étage."""
+        return not self.en_vol and not any(self.traine)
+
+    def progression(self):
+        """Part de la portée déjà parcourue : de 0 (départ) à 1 (fin)."""
+        return min(1.0, self.parcouru / self.portee)
+
+    def visible(self):
+        """La tête n'est dessinée qu'une fois sortie du corps du tireur."""
+        return self.parcouru >= self.cache
+
+    def etat_tete(self):
+        """Ce qu'il faut pour dessiner la tête maintenant, et plus tard sa
+        rémanence : (position de l'image, numéro dans l'animation, opacité).
+
+        L'animation est jouée UNE fois sur toute la course : l'image dépend
+        de la distance parcourue, pas du temps (l'acide se disperse, l'orbe
+        s'assombrit à la fin). À partir de DEBUT_ESTOMPE de la portée,
+        l'image devient de plus en plus transparente : elle « s'estompe »."""
+        progression = self.progression()
+        nombre = len(self.planches[0])
+        numero = min(int(progression * nombre), nombre - 1)
+        opacite = 255
+        if progression > DEBUT_ESTOMPE:
+            # Opacité de 255 (opaque) à 0 (invisible) entre DEBUT_ESTOMPE et 1.
+            opacite = round(255 * (1 - progression) / (1 - DEBUT_ESTOMPE))
+        position = (self.hitbox.centerx, self.hitbox.centery - self.hauteur)
+        return position, numero, opacite
+
+    def mettre_a_jour(self, dt, etage, cibles):
+        """La traînée vieillit d'un cran, puis la tête avance et vérifie si
+        elle touche une cible ou un mur.
+        cibles : les personnages qu'il peut blesser (le joueur pour un
+        projectile de monstre, les monstres pour un projectile du joueur).
+        Seule la tête a une hitbox : la rémanence ne blesse personne."""
+        # La traînée n'avance qu'une image du jeu sur `espacement` : % (modulo)
+        # vaut 0 à l'image 0, puis à `espacement`, 2 × `espacement`…
+        enregistrer = self.images_jouees % self.espacement == 0
+        self.images_jouees += 1
+        if not self.en_vol:
+            # Plus de tête : on pousse du vide, et la traînée s'efface cran
+            # après cran (appendleft ajoute au début, le dernier tombe).
+            if enregistrer:
+                self.traine.appendleft(None)
+            return
+        if enregistrer:
+            # Là où était la tête ; None si elle était encore cachée dans le
+            # corps du tireur (rien à dessiner à cet endroit).
+            self.traine.appendleft(self.etat_tete() if self.visible() else None)
+
+        deplacement = self.direction * self.vitesse * VITESSE_REFERENCE * dt
+        self.hitbox.center = pygame.Vector2(self.hitbox.center) + deplacement
+        self.parcouru += deplacement.length()
+
+        for cible in cibles:
+            if self.hitbox.colliderect(cible.hitbox):
+                # self (et pas self.source) : le bouclier regarde d'où arrive
+                # le PROJECTILE. Un tir venant de face est bloqué.
+                cible.recevoir_degats(self.degats, self)
+                self.en_vol = False
+                return
+        if etage.murs_autour(self.hitbox) or self.parcouru >= self.portee:
+            self.en_vol = False
+
+    def dessiner(self, surface):
+        """La traînée d'abord, du plus ancien au plus récent, puis la tête
+        par-dessus. reversed() parcourt la deque à l'envers ; enumerate
+        donne aussi le rang k de chaque élément : traine[k] utilise la
+        planche k + 1 (la planche 0 est celle de la tête)."""
+        for k, etat in reversed(list(enumerate(self.traine))):
+            if etat is not None:
+                self.dessiner_image(surface, self.planches[k + 1], *etat)
+        if self.en_vol and self.visible():
+            self.dessiner_image(surface, self.planches[0], *self.etat_tete())
+
+    @staticmethod
+    def dessiner_image(surface, planche, position, numero, opacite):
+        image = planche[numero]
+        image.set_alpha(opacite)
+        surface.blit(image, image.get_rect(center=position))

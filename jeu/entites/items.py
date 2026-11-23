@@ -1,7 +1,8 @@
-"""Objets posés au sol (pour l'instant les potions) et le loot des monstres.
+"""Objets posés au sol (potions, couteaux) et le loot des monstres.
 
 Item           un objet au sol, animé, que le joueur ramasse en marchant dessus
-└── Potion     rend des PV ; petite, moyenne ou grande
+├── Potion     rend des PV ; petite, moyenne ou grande
+└── Couteaux   un tas de couteaux, ajoutés à ceux que le joueur a en poche
 
 Chaque sorte d'objet redéfinit appliquer(joueur) : c'est du polymorphisme.
 Jeu ne sait pas quel objet le joueur touche, il appelle appliquer() et
@@ -9,6 +10,7 @@ chaque objet fait son effet.
 """
 
 from config import (DUREE_IMAGE_ANIMATION, SOIN_POTIONS, HITBOX_POTION,
+                    COUTEAUX_LOOT, HITBOX_COUTEAUX,
                     CLIGNOTEMENT_LENT, CLIGNOTEMENT_RAPIDE, DUREE_VIE_ITEM,
                     DUREE_TEMPS_CLIGNOTEMENT,
                     XP_PAR_CT, CT_POTION_MOYENNE, CT_POTION_GRANDE, CT_DEUX_POTIONS)
@@ -82,17 +84,31 @@ class Potion(Item):
         return True
 
 
+class Couteaux(Item):
+    def __init__(self, centre, images, nombre):
+        """Un tas de `nombre` couteaux (une seule image, quel que soit le nombre)."""
+        super().__init__(centre, images["couteaux"], *HITBOX_COUTEAUX)
+        self.nombre = nombre
+
+    def appliquer(self, joueur):
+        """Toujours ramassé : les couteaux vont dans la poche du joueur."""
+        joueur.couteaux += self.nombre
+        return True
+
+
 def loot(monstre, images, rng, etage):
-    """Ce que laisse un monstre mort : renvoie (xp, liste de potions).
+    """Ce que laisse un monstre mort : renvoie (xp, liste d'objets au sol).
 
     Tout dépend du produit C × T (classe de l'espèce × type du monstre),
     d'après le tableau du document de Clément :
       C×T     1  2  3 | 4  6 | 8  9 | 12
       potion  petite  | moy. | grande
       nombre  1 ou 2 au hasard     | 2
+      couteaux 1-3    | 3-6  | 6-10 | 10
       XP = 2 × C × T (de 2 à 24 ; le dragon, 4 × 1, donne 8)
     Les potions tombent là où le monstre est mort ; s'il y en a deux, elles
-    sont un peu écartées l'une de l'autre (sauf si l'une toucherait un mur).
+    sont un peu écartées l'une de l'autre. Le tas de couteaux tombe juste
+    en dessous. Un objet qui toucherait un mur est remis sous le monstre.
     """
     ct = monstre.CLASSE * monstre.puissance
     xp = XP_PAR_CT * ct
@@ -103,13 +119,16 @@ def loot(monstre, images, rng, etage):
     else:
         taille = "grande"
     nombre = 2 if ct >= CT_DEUX_POTIONS else rng.randint(1, 2)
+    # randint(a, b) : entier au hasard entre a et b, b compris.
+    # mini, maxi = (1, 3) range les deux valeurs du couple dans deux variables.
+    mini, maxi = COUTEAUX_LOOT[taille]
+    nombre_couteaux = maxi if ct >= CT_DEUX_POTIONS else rng.randint(mini, maxi)
 
     x, y = monstre.hitbox.center
     decalages = [0] if nombre == 1 else [-12, 12]
-    potions = []
-    for dx in decalages:
-        potion = Potion((x + dx, y), images, taille)
-        if etage.murs_autour(potion.hitbox):        # elle toucherait la roche
-            potion.hitbox.center = (x, y)           # on la remet sous le monstre
-        potions.append(potion)
-    return xp, potions
+    objets = [Potion((x + dx, y), images, taille) for dx in decalages]
+    objets.append(Couteaux((x, y + 16), images, nombre_couteaux))
+    for objet in objets:
+        if etage.murs_autour(objet.hitbox):         # il toucherait la roche
+            objet.hitbox.center = (x, y)            # on le remet sous le monstre
+    return xp, objets

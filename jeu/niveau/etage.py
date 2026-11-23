@@ -10,8 +10,8 @@ import math
 import pygame
 
 from config import (TAILLE_CASE, TAILLE_BLOC, MUR, COULEUR_SOL,
-                    COULEUR_ESCALIER, COULEUR_SORTIE, TAILLE_ESCALIER,
-                    PROBA_VEINE_OR, NB_ETAGES)
+                    COULEUR_ESCALIER, COULEUR_SORTIE, COULEUR_SORTIE_OUVERTE, TAILLE_ESCALIER,
+                    PROBA_VEINE_OR, NB_ETAGES, MARGE_MURS)
 from jeu.entites.monstres import Dragon
 from jeu.niveau.apparitions import tirer_monstre
 from jeu.niveau.generation import generer_etage
@@ -53,6 +53,7 @@ class Etage:
 
         self.monstres = self.creer_monstres(donnees["cases_monstres"], images, rng)
         self.items = []             # objets au sol (potions laissées par les monstres)
+        self.projectiles = []       # attaques à distance en vol
 
     def creer_monstres(self, cases, images, rng):
         """Un monstre par case. C'est l'étage qui décide de ce qui apparaît
@@ -76,31 +77,54 @@ class Etage:
         return self.grille[ligne][colonne] == MUR
 
     def murs_autour(self, rect):
-        """Liste des rectangles de murs qui touchent la zone de `rect`.
+        """Liste des rectangles de murs qui touchent `rect`.
+
+        Chaque case de mur est agrandie de MARGE_MURS pixels de tous les
+        côtés : une bande de collision invisible le long de la roche. Les
+        dessins des personnages débordent de leur hitbox (qui n'est qu'à
+        leurs pieds) : sans cette marge, ils mordaient sur les murs. La
+        grille, elle, ne change pas : seule la collision est plus large.
 
         Plutôt que de tester toutes les cases de la grille, on ne regarde que
-        celles que le rectangle recouvre : quelques-unes seulement. C'est ce
-        qu'utilisent les personnages pour leurs collisions.
+        celles que le rectangle (élargi de la marge) recouvre : quelques-unes
+        seulement. C'est ce qu'utilisent les personnages pour leurs
+        collisions, et les projectiles pour savoir s'ils touchent la roche.
         """
-        col_min, lig_min = case_du_point(rect.left, rect.top)
+        zone = rect.inflate(2 * MARGE_MURS, 2 * MARGE_MURS)
+        col_min, lig_min = case_du_point(zone.left, zone.top)
         # Dernière case touchée : ceil(bord / taille) - 1. Un rectangle qui
         # s'arrête pile au bord d'une case (80.0) ne déborde pas sur la
         # suivante, mais un rectangle à 80.5 si.
-        col_max = math.ceil(rect.right / TAILLE_CASE) - 1
-        lig_max = math.ceil(rect.bottom / TAILLE_CASE) - 1
-        return [rect_case(colonne, ligne)
-                for ligne in range(lig_min, lig_max + 1)
-                for colonne in range(col_min, col_max + 1)
-                if self.est_solide(colonne, ligne)]
+        col_max = math.ceil(zone.right / TAILLE_CASE) - 1
+        lig_max = math.ceil(zone.bottom / TAILLE_CASE) - 1
+        murs = []
+        for ligne in range(lig_min, lig_max + 1):
+            for colonne in range(col_min, col_max + 1):
+                if self.est_solide(colonne, ligne):
+                    # inflate agrandit autour du centre : + 2 × marge en tout.
+                    mur = rect_case(colonne, ligne).inflate(2 * MARGE_MURS, 2 * MARGE_MURS)
+                    if mur.colliderect(rect):
+                        murs.append(mur)
+        return murs
 
     def est_dernier(self):
         """Vrai si c'est le dernier étage : son escalier mène à la sortie."""
         return self.numero >= NB_ETAGES
 
+    def sortie_ouverte(self):
+        """Peut-on prendre l'escalier ? Toujours, sauf au dernier étage tant
+        que le dragon est en vie. any() vaut True si au moins un élément est
+        vrai : ici, s'il reste un Dragon parmi les monstres. isinstance()
+        demande « ce monstre est-il un Dragon ? »."""
+        if not self.est_dernier():
+            return True
+        return not any(isinstance(monstre, Dragon) for monstre in self.monstres)
+
     def touche_escalier(self, rect):
-        """Vrai si `rect` (la hitbox du joueur) chevauche l'escalier.
-        L'escalier ne bloque pas : c'est une zone de déclenchement."""
-        return rect.colliderect(self.zone_escalier)
+        """Vrai si `rect` (la hitbox du joueur) chevauche l'escalier ET qu'il
+        est ouvert. L'escalier ne bloque pas : c'est une zone de
+        déclenchement. Fermé, on peut marcher dessus sans rien déclencher."""
+        return self.sortie_ouverte() and rect.colliderect(self.zone_escalier)
 
     # --- Affichage ---
 
@@ -157,13 +181,22 @@ class Etage:
             position.x += rng.randint(-8, 8)
             fond.blit(image, position)
 
-        # Escalier provisoire : le sprite du pack est une grande plateforme
-        # de 320 px, inutilisable ici. Carré jaune, rouge au dernier étage.
-        couleur = COULEUR_SORTIE if self.est_dernier() else COULEUR_ESCALIER
-        pygame.draw.rect(fond, couleur, self.zone_escalier)
+        # L'escalier n'est PAS dans le fond : au dernier étage, sa couleur
+        # change pendant la partie (voir dessiner).
         return fond
 
     def dessiner(self, surface):
         """Dessine le décor. Les monstres et le joueur sont dessinés par Jeu,
         triés du haut vers le bas de l'écran."""
         surface.blit(self.fond, (0, 0))
+        # Escalier provisoire (le sprite du pack est une grande plateforme de
+        # 320 px, inutilisable ici) : un carré jaune. Au dernier étage, c'est
+        # la sortie : rouge tant que le dragon vit, verte à sa mort. Il est
+        # redessiné à chaque image (un seul rectangle : ça ne coûte rien).
+        if not self.est_dernier():
+            couleur = COULEUR_ESCALIER
+        elif self.sortie_ouverte():
+            couleur = COULEUR_SORTIE_OUVERTE
+        else:
+            couleur = COULEUR_SORTIE
+        pygame.draw.rect(surface, couleur, self.zone_escalier)

@@ -1,6 +1,7 @@
 """Le joueur : un chevalier piloté au clavier.
 
 Flèches = se déplacer ; A = coup d'épée vers le côté où il regarde ;
+S = lancer un couteau (dans la direction des flèches, sinon devant lui) ;
 E maintenue = protection derrière le bouclier (immobile, aucun dégât
 venant d'en face ; les coups dans le dos passent).
 
@@ -16,8 +17,14 @@ from config import (HITBOX_JOUEUR, ECHELLE_JOUEUR, VITESSE_JOUEUR, PV_JOUEUR,
                     JOUEUR_INVINCIBLE, XP_MAX, DEGATS_BASE_JOUEUR, XP_PAR_DEGAT,
                     DUREE_IMAGE_ANIMATION, DUREE_IMAGE_ATTAQUE,
                     IMAGES_FRAPPE, PORTEE_EPEE, ZONE_EPEE_HAUT, ZONE_EPEE_BAS, DEGATS_EPEE,
-                    AFFICHER_ZONE_EPEE, COULEUR_ZONE_EPEE)
+                    AFFICHER_ZONE_EPEE, COULEUR_ZONE_EPEE,
+                    COUTEAUX_DEPART, DEGATS_COUTEAU, PORTEE_COUTEAU)
 from jeu.entites.entite import Personnage
+from jeu.entites.projectile import AttaqueDistance, sprites
+
+# Le couteau lancé : une attaque à distance comme celles des monstres.
+# Taille (1) et vitesse (VITESSE_TIR) par défaut, pour l'instant.
+ATTAQUE_COUTEAU = AttaqueDistance(sprites("couteau"), portee=PORTEE_COUTEAU)
 
 
 def ancrage(image):
@@ -62,6 +69,15 @@ class Joueur(Personnage):
         self.protege = False                # derrière son bouclier (touche E) ?
         self.image_courante = 0
         self.temps_image = 0.0              # temps passé sur l'image courante
+
+        # Couteaux : son attaque à distance (voir lancer_couteau).
+        self.couteaux = COUTEAUX_DEPART     # nombre de couteaux en poche
+        self.equiper_tir(ATTAQUE_COUTEAU, images)
+        # Le couteau part du milieu du corps et n'apparaît qu'en sortant du
+        # dessin, comme les tirs des monstres (voir Monstre.__init__).
+        dessin = self.planches["droite"][0].get_bounding_rect(min_alpha=128)
+        self.hauteur_tir = dessin.height // 2
+        self.demi_corps = (dessin.width / 2, dessin.height / 2)
 
     def recevoir_degats(self, degats, source=None):
         """Derrière son bouclier, il ne prend aucun dégât des coups qui
@@ -136,6 +152,23 @@ class Joueur(Personnage):
             self.en_attaque = True
             self.image_courante, self.temps_image = 0, 0.0
             self.touches = set()
+
+    def lancer_couteau(self, etage):
+        """Lance un couteau (appelé par Jeu quand on appuie sur S).
+
+        Direction : celle des flèches enfoncées (8 directions possibles),
+        ou, s'il est immobile, droit devant lui (le côté où il regarde).
+        Sans couteau en poche, pendant un coup d'épée ou derrière son
+        bouclier, rien ne se passe.
+        Dégâts = dégâts du couteau + dégâts du joueur, comme pour l'épée.
+        """
+        if self.couteaux == 0 or self.en_attaque or self.protege:
+            return
+        direction = self.lire_clavier()
+        if direction.length_squared() == 0:
+            direction = pygame.Vector2(-1 if self.vers_gauche else 1, 0)
+        self.couteaux -= 1
+        self.tirer(direction, etage, DEGATS_COUTEAU + self.degats)
 
     # --- Mise à jour ---
 

@@ -11,17 +11,29 @@ Vocabulaire (celui du document de statistiques) :
   type      : niveau d'un monstre dans son espèce (1 à 4), appelé
               « puissance » dans le code (« type » est déjà un mot de Python)
 
-Pour donner à un type ses propres attaques, on redéfinit attaquer() dans sa
+Attaques : au contact quand le joueur est tout près ; sinon, si l'espèce a
+une attaque à distance (TIRS dans sa fiche), un projectile, quand le joueur
+est dans l'axe (8 directions), assez loin et sans mur entre eux. Les deux
+partagent la même recharge.
+Pour donner à une espèce ses propres attaques, on redéfinit attaquer() dans sa
 sous-classe : c'est du polymorphisme. Jeu appelle monstre.mettre_a_jour()
 sans savoir de quel type est le monstre, et chaque type réagit à sa façon.
 """
 
 import pygame
 
-from config import (TAILLE_CASE, DISTANCE_DETECTION, DISTANCE_ABANDON,
-                    DUREE_IMAGE_ANIMATION, RECHARGE_MONSTRES, PORTEE_MONSTRES)
+from config import (TAILLE_CASE, MARGE_ABANDON,
+                    DUREE_IMAGE_ANIMATION, RECHARGE_MONSTRES, PORTEE_MONSTRES,
+                    ECART_MIN_TIR)
 from jeu.entites.entite import Personnage
+from jeu.entites.projectile import trajectoire_touche
 from jeu.niveau.grille import case_du_point, centre_case, prochaine_case
+
+# Les 8 directions de tir, de 45° en 45°, rangées par angle (0° = vers la
+# droite, 90° = vers le BAS car l'axe Y de l'écran descend).
+# On part du vecteur (1, 0), qui pointe à droite, et on le fait tourner de
+# 0°, 45°, 90°… avec rotate() (angle en degrés).
+DIRECTIONS_TIR = [pygame.Vector2(1, 0).rotate(angle) for angle in range(0, 360, 45)]
 
 
 class Monstre(Personnage):
@@ -41,9 +53,11 @@ class Monstre(Personnage):
                         # sont les types qui existent pour l'espèce
     HITBOX = (0, 0)     # (largeur, hauteur) en pixels DU PACK
     ECHELLES = {}       # échelle selon le type, ex. {1: 2, 2: 2.25}
+    AGRO = 0            # px de chemin : en dessous, il détecte le joueur et le poursuit
     PORTEE = PORTEE_MONSTRES      # px : écart max avec le joueur pour l'attaquer
-    RECHARGE = RECHARGE_MONSTRES  # s entre deux attaques au contact
-
+    RECHARGE = RECHARGE_MONSTRES  # s entre deux attaques (contact ou tir)
+    TIRS = {}           # type: son AttaqueDistance (voir projectile.py) ;
+                        # un type absent de la table n'a pas d'attaque à distance
     def __init__(self, centre, images, puissance):
         # On refuse un type qui n'existe pas (par exemple un fantôme de
         # type 3) : mieux vaut une erreur claire tout de suite qu'un plantage
@@ -62,6 +76,7 @@ class Monstre(Personnage):
         hauteur = round(self.HITBOX[1] * self.echelle)
         super().__init__(centre, largeur, hauteur, vitesse, pv, defense)
         self.recharge = 0.0             # secondes avant de pouvoir refrapper
+        self.immobile = 0.0             # secondes pendant lesquelles il reste sur place (après un tir)
         self.en_chasse = False          # poursuit-il le joueur ?
 
         # Images de l'animation, tournées à droite, agrandies selon l'échelle,
@@ -81,6 +96,12 @@ class Monstre(Personnage):
         # déduit de combien descendre l'image pour poser les pieds sur la hitbox.
         dessin = self.images[0].get_bounding_rect(min_alpha=128)
         self.decalage_pieds = self.images[0].get_height() - dessin.bottom
+        # Le tir part du milieu du corps : moitié de la hauteur du dessin.
+        self.hauteur_tir = dessin.height // 2
+        self.demi_corps = (dessin.width / 2, dessin.height / 2)
+        # Attaque à distance de SON type. get() renvoie None si le type
+        # n'est pas dans la table : pas d'attaque à distance.
+        self.equiper_tir(self.TIRS.get(puissance), images)
 
     def agrandir(self, image):
         """Image agrandie `echelle` fois (tailles arrondies au pixel).
@@ -91,10 +112,27 @@ class Monstre(Personnage):
 
     # --- Attaques ---
 
-    def attaquer(self, dt, joueur):
-        """Attaque par défaut : au contact. Chaque type peut la remplacer en
-        redéfinissant cette méthode dans sa sous-classe."""
-        self.attaque_au_contact(dt, joueur, self.RECHARGE)
+    def attaquer(self, dt, joueur, etage):
+        """Attaque par défaut. Une seule recharge pour les deux attaques :
+        dès qu'elle est finie, le monstre frappe au contact si le joueur est
+        tout près, sinon il tire si c'est possible. Chaque espèce peut
+        remplacer ce comportement en redéfinissant cette méthode."""
+        self.recharge = max(0.0, self.recharge - dt)
+        if self.recharge > 0:
+            return
+        if self.joueur_a_portee(joueur):
+            joueur.recevoir_degats(self.degats, self)
+            self.recharge = self.RECHARGE
+            return
+        direction = self.direction_de_tir(joueur, etage)
+        if direction is not None:
+            self.tirer(direction, etage)
+            self.recharge = self.RECHARGE
+            # Certaines attaques le clouent sur place un moment (le gros
+            # fantôme, pour ne pas avancer dans la traînée de son laser).
+            self.immobile = self.attaque_distance.immobilisation
+        # Sinon la recharge reste à 0 : il réessaiera à l'image suivante,
+        # et tirera dès que le joueur passera dans un de ses axes.
 
     def joueur_a_portee(self, joueur):
         """Vrai si l'écart entre les deux hitbox est d'au plus PORTEE px :
@@ -103,13 +141,35 @@ class Monstre(Personnage):
         zone = self.hitbox.inflate(2 * self.PORTEE, 2 * self.PORTEE)
         return zone.colliderect(joueur.hitbox)
 
-    def attaque_au_contact(self, dt, joueur, duree_recharge):
-        """Si le joueur est à portée, inflige `degats`, puis attend
-        `duree_recharge` secondes avant de pouvoir refrapper."""
-        self.recharge = max(0.0, self.recharge - dt)
-        if self.recharge == 0 and self.joueur_a_portee(joueur):
-            joueur.recevoir_degats(self.degats, self)
-            self.recharge = duree_recharge
+    def ecart_avec(self, joueur):
+        """Écart en pixels entre les deux hitbox (0 si elles se touchent) :
+        on prend le plus grand des écarts horizontal et vertical."""
+        a, b = self.hitbox, joueur.hitbox
+        ecart_x = max(0, b.left - a.right, a.left - b.right)
+        ecart_y = max(0, b.top - a.bottom, a.top - b.bottom)
+        return max(ecart_x, ecart_y)
+
+    def direction_de_tir(self, joueur, etage):
+        """Direction dans laquelle tirer sur le joueur, ou None si le tir est
+        impossible : pas d'attaque à distance, joueur trop près (moins de
+        ECART_MIN_TIR), hors de l'axe, hors de portée ou caché par un mur.
+
+        On choisit, parmi les 8 directions, celle qui est la plus proche de
+        la direction du joueur : c'est celle dont le produit scalaire avec
+        lui est le plus grand (plus deux vecteurs sont alignés, plus leur
+        produit scalaire est grand). Puis on vérifie qu'un tir dans cette
+        direction le toucherait vraiment (trajectoire_touche).
+        """
+        attaque = self.attaque_distance
+        if attaque is None or self.ecart_avec(joueur) < ECART_MIN_TIR:
+            return None
+        vers_joueur = pygame.Vector2(joueur.hitbox.center) - pygame.Vector2(self.hitbox.center)
+        if vers_joueur.length() > attaque.portee + joueur.hitbox.width:
+            return None             # bien trop loin : inutile de simuler le tir
+        direction = max(DIRECTIONS_TIR, key=vers_joueur.dot)
+        if trajectoire_touche(self.hitbox.center, direction, attaque, joueur, etage):
+            return direction
+        return None
 
     # --- Comportement commun ---
 
@@ -121,18 +181,21 @@ class Monstre(Personnage):
         distance = carte.get(case)      # en pas ; None = trop loin
 
         # Détection avec deux seuils différents (on appelle ça une
-        # « hystérésis ») : il commence la poursuite à DISTANCE_DETECTION et
-        # ne l'abandonne qu'au-delà de DISTANCE_ABANDON. Avec un seul seuil,
+        # « hystérésis ») : il commence la poursuite à son AGRO et ne
+        # l'abandonne qu'au-delà de AGRO + MARGE_ABANDON. Avec un seul seuil,
         # un joueur pile à la limite le ferait hésiter sans arrêt.
         if distance is None:
             self.en_chasse = False
-        elif distance * TAILLE_CASE <= DISTANCE_DETECTION:
+        elif distance * TAILLE_CASE <= self.AGRO:
             self.en_chasse = True
-        elif distance * TAILLE_CASE > DISTANCE_ABANDON:
+        elif distance * TAILLE_CASE > self.AGRO + MARGE_ABANDON:
             self.en_chasse = False
 
         direction = pygame.Vector2(0, 0)
-        if self.en_chasse and not self.joueur_a_portee(joueur):
+        # Juste après certains tirs, il reste sur place (mais peut toujours
+        # frapper au contact) ; le compte à rebours descend jusqu'à 0.
+        self.immobile = max(0.0, self.immobile - dt)
+        if self.en_chasse and self.immobile == 0 and not self.joueur_a_portee(joueur):
             direction = self.direction_vers_joueur(carte, joueur, case)
         self.deplacer(direction, dt, etage, obstacles)
 
@@ -143,8 +206,10 @@ class Monstre(Personnage):
         elif direction.x > 0.1:
             self.vers_gauche = False
 
-        self.animer(dt, en_mouvement=direction.length_squared() > 0)
-        self.attaquer(dt, joueur)
+        # Immobilisé après un tir, il continue de s'animer « sur place » :
+        # sinon il aurait l'air figé, comme si le jeu s'était bloqué.
+        self.animer(dt, en_mouvement=direction.length_squared() > 0 or self.immobile > 0)
+        self.attaquer(dt, joueur, etage)
 
     def case_sur_carte(self, carte):
         """Case de la carte des distances qui correspond au monstre.

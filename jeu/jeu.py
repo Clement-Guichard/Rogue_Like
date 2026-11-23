@@ -16,12 +16,12 @@ import random
 import pygame
 
 from config import (PART_ECRAN, TAILLE_CASE, FPS, DT_MAX, DELAI_CARTE_CHEMINS,
-                    DISTANCE_ABANDON)
+                    MARGE_ABANDON)
 from jeu.entites.items import loot
 from jeu.entites.joueur import Joueur
-from jeu.entites.monstres import separer_monstres
+from jeu.entites.monstres import ESPECES, separer_monstres
 from jeu.images import charger_images
-from jeu.interface import dessiner_interface
+from jeu.interface import dessiner_interface, dessiner_victoire
 from jeu.niveau.etage import Etage
 from jeu.niveau.grille import (VOISINES_8, case_du_point, centre_case,
                                parcours_en_largeur)
@@ -41,6 +41,9 @@ class Jeu:
         self.horloge = pygame.time.Clock()
         self.images = charger_images()   # une seule fois, après set_mode
         self.police = pygame.font.Font(None, 24)   # None = police par défaut de Pygame
+        self.polices_fin = {"titre": pygame.font.Font(None, 110),
+                            "texte": pygame.font.Font(None, 44),
+                            "petit": pygame.font.Font(None, 32)}
         self.en_cours = True
         self.nouvelle_partie()
 
@@ -58,6 +61,10 @@ class Jeu:
         self.rng_loot = random.Random(self.graine + 1)
         self.joueur = None                  # créé avec le premier étage
         self.etage = None
+        # État de la partie : "jeu" (on joue) ou "victoire" (écran de fin).
+        # Selon l'état, la boucle ne fait pas la même chose (voir lancer).
+        self.etat = "jeu"
+        self.temps = 0.0                    # durée de la partie, en secondes
         self.etage_suivant()
 
     def etage_suivant(self):
@@ -66,9 +73,8 @@ class Jeu:
         Après le dernier étage, la partie se termine."""
         if self.etage is None:              # tout premier étage
             numero, depart = 1, None        # None = départ au centre
-        elif self.etage.est_dernier():      # escalier rouge : fin de partie
-            print("Vous êtes sorti du donjon !")
-            self.en_cours = False           # la boucle s'arrête, la fenêtre se ferme
+        elif self.etage.est_dernier():      # sortie verte : victoire
+            self.etat = "victoire"          # le jeu se fige, l'écran de fin s'affiche
             return
         else:
             numero = self.etage.numero + 1
@@ -96,12 +102,22 @@ class Jeu:
             elif evenement.type == pygame.KEYDOWN:
                 if evenement.key == pygame.K_ESCAPE:
                     self.en_cours = False
+                elif self.etat == "victoire":
+                    # Sur l'écran de fin, seules Échap (au-dessus) et Entrée comptent.
+                    # K_KP_ENTER : la touche Entrée du pavé numérique.
+                    if evenement.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        self.nouvelle_partie()
                 elif evenement.key == pygame.K_a:   # coup d'épée
                     self.joueur.attaquer()
+                elif evenement.key == pygame.K_s:   # lancer de couteau
+                    self.joueur.lancer_couteau(self.etage)
                 elif evenement.key == pygame.K_r:   # outil de test : descendre sans marcher
                     self.etage_suivant()
 
     def mettre_a_jour(self, dt):
+        if self.etat != "jeu":
+            return                          # écran de fin : plus rien ne bouge
+        self.temps += dt
         # Le joueur ne traverse pas les monstres…
         self.joueur.mettre_a_jour(dt, self.etage, [m.hitbox for m in self.etage.monstres])
         # Son épée frappe ; les monstres tombés à 0 PV laissent leur loot
@@ -111,9 +127,9 @@ class Jeu:
         self.joueur.frapper(self.etage.monstres)
         for monstre in self.etage.monstres:
             if monstre.est_mort():
-                xp, potions = loot(monstre, self.images, self.rng_loot, self.etage)
+                xp, objets = loot(monstre, self.images, self.rng_loot, self.etage)
                 self.joueur.gagner_xp(xp)
-                self.etage.items.extend(potions)
+                self.etage.items.extend(objets)
         self.etage.monstres = [m for m in self.etage.monstres if not m.est_mort()]
         monstres = self.etage.monstres
 
@@ -134,6 +150,8 @@ class Jeu:
             monstre.mettre_a_jour(dt, self.etage, self.carte, self.joueur, obstacles)
         separer_monstres(monstres, self.etage)
 
+        self.deplacer_projectiles(dt)
+
         # Le joueur a atteint l'escalier : on descend.
         if self.etage.touche_escalier(self.joueur.hitbox):
             self.etage_suivant()
@@ -153,6 +171,19 @@ class Jeu:
             restants.append(item)
         self.etage.items = restants
 
+    def deplacer_projectiles(self, dt):
+        """Fait avancer les projectiles. Ceux des monstres ne touchent que le
+        joueur ; ceux du joueur (couteaux) ne touchent que les monstres.
+        Les projectiles finis (cible touchée, mur, portée atteinte) sont
+        retirés, comme les objets ramassés."""
+        for projectile in self.etage.projectiles:
+            if projectile.source is self.joueur:
+                cibles = self.etage.monstres
+            else:
+                cibles = [self.joueur]
+            projectile.mettre_a_jour(dt, self.etage, cibles)
+        self.etage.projectiles = [p for p in self.etage.projectiles if not p.fini]
+
     def calculer_carte(self):
         """Carte des distances au joueur (aussi appelée carte de Dijkstra
         ou champ de flux).
@@ -163,11 +194,12 @@ class Jeu:
         monstre n'a plus qu'à aller vers sa case voisine la plus proche :
         il descend la « pente » jusqu'au joueur, en contournant les murs.
         Le coût ne dépend donc pas du nombre de monstres.
-        On s'arrête à la distance où les monstres abandonnent la poursuite :
-        inutile de calculer plus loin.
+        On s'arrête à la distance où les monstres abandonnent la poursuite
+        (celle de l'espèce qui détecte de plus loin) : inutile d'aller plus loin.
         """
         case_joueur = case_du_point(*self.joueur.hitbox.center)
-        pas_max = math.ceil(DISTANCE_ABANDON / TAILLE_CASE)
+        abandon = max(espece.AGRO for espece in ESPECES) + MARGE_ABANDON
+        pas_max = math.ceil(abandon / TAILLE_CASE)
         self.carte = parcours_en_largeur(case_joueur, self.etage.praticables,
                                          VOISINES_8, pas_max)
 
@@ -179,10 +211,13 @@ class Jeu:
         # Monstres et joueur triés selon le bas de leur hitbox : celui qui est
         # plus bas à l'écran est dessiné en dernier, donc devant. Ça donne
         # l'impression de profondeur quand un slime passe devant le joueur.
-        entites = self.etage.monstres + [self.joueur]
+        # Les projectiles sont triés avec eux : leur hitbox est aussi au sol.
+        entites = self.etage.monstres + [self.joueur] + self.etage.projectiles
         for entite in sorted(entites, key=lambda e: e.hitbox.bottom):
             entite.dessiner(self.ecran)
-        dessiner_interface(self.ecran, self.police, self.joueur)
+        dessiner_interface(self.ecran, self.police, self.joueur, self.images["icone_couteau"])
+        if self.etat == "victoire":
+            dessiner_victoire(self.ecran, self.polices_fin, self.joueur, self.temps, self.graine)
         pygame.display.flip()
 
     def lancer(self):
