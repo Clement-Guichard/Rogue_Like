@@ -66,10 +66,16 @@ class AttaqueDistance:
     vitesse: float = VITESSE_TIR    # relative au joueur
     espacement: int = 1             # rémanence : position enregistrée une image du jeu sur `espacement`
     immobilisation: float = 0       # s pendant lesquelles le tireur reste sur place après avoir tiré
+    agrandissement_hitbox: float = 1  # multiplie la hitbox SEULE (pas l'image) : 2 = deux fois plus large et haute
+    poids: float = 1                # chance relative d'être choisie parmi les tirs possibles (voir Monstre.attaquer)
+    orientable: bool = True         # False : l'image ne pivote pas avec la direction (flammes toujours debout)
 
     def hitbox(self):
-        """(largeur, hauteur) de la hitbox du projectile, selon sa taille."""
-        return tuple(round(c * self.taille) for c in HITBOX_PROJECTILE)
+        """(largeur, hauteur) de la hitbox du projectile, selon sa taille
+        (qui agrandit aussi l'image) et son agrandissement_hitbox (qui
+        n'agrandit qu'elle)."""
+        return tuple(round(c * self.taille * self.agrandissement_hitbox)
+                     for c in HITBOX_PROJECTILE)
 
     def preparer_images(self, images):
         """Les animations de la liste de sprites, agrandies selon la taille :
@@ -85,8 +91,10 @@ class AttaqueDistance:
                 for planche in planches]
 
 
-def orienter(images, direction):
+def orienter(images, direction, tourner=True):
     """Images du projectile tournées dans `direction`.
+    Avec tourner=False (flammes du dragon), on ne fait que le miroir pour
+    aller à gauche : une flamme doit rester debout, quel que soit l'axe.
 
     Les dessins du pack regardent vers la droite. Pour aller à gauche, on
     les retourne d'abord comme dans un miroir (sinon, tourné de 180°, le
@@ -99,6 +107,8 @@ def orienter(images, direction):
     if vers_gauche:
         images = [pygame.transform.flip(image, True, False) for image in images]
         angle = -angle          # retourné, il faut tourner dans l'autre sens
+    if not tourner:
+        return images
     return [pygame.transform.rotate(image, angle) for image in images]
 
 
@@ -153,7 +163,7 @@ class Projectile(Entite):
         super().__init__(source.hitbox.center, *attaque.hitbox(), attaque.vitesse)
         self.source = source
         self.direction = direction.normalize()
-        self.planches = [orienter(planche, self.direction) for planche in images]
+        self.planches = [orienter(planche, self.direction, attaque.orientable) for planche in images]
         self.degats = degats
         self.portee = attaque.portee
         self.hauteur = hauteur

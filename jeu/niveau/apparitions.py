@@ -20,8 +20,14 @@ Un monstre est tiré en trois temps :
 Probabilité d'un monstre = P(classe) × P(espèce dans sa classe) × P(type
 dans son espèce). On calcule toutes ces probabilités, puis rng.choices
 tire un monstre en en tenant compte.
+
+Avant tout ça, on tire s'il sera « à distance » (basilic, fantôme) ou « au
+contact » (tous les autres) : PROPORTION_A_DISTANCE (4 sur 10). Puis on
+tire le monstre parmi ceux de cette sorte seulement, avec les mêmes
+proportions entre eux que ci-dessus (renormalisées comme pour les types).
 """
 
+from config import PROPORTION_A_DISTANCE
 from jeu.entites.monstres import ESPECES
 
 DERNIER_N = 4       # les formules sont prévues pour N de 0 à 4 (5 étages)
@@ -61,11 +67,20 @@ def probabilites(numero):
 def tirer_monstre(numero, rng):
     """Tire au hasard un couple (espèce, type) pour l'étage `numero`.
 
-    rng.choices(possibles, weights=poids) choisit un élément de `possibles`
-    avec une probabilité proportionnelle à son poids ; il renvoie une
-    liste (de longueur 1 ici), d'où le [0].
+    1. À distance ou au contact ? rng.random() donne un nombre entre 0 et 1 :
+       il est sous 0,4 quatre fois sur dix.
+    2. On ne garde que les monstres de cette sorte (espece.est_a_distance(t)).
+       S'il n'y en a aucun (cela ne devrait pas arriver), on les garde tous.
+    3. rng.choices(possibles, weights=poids) choisit un élément de `possibles`
+       avec une probabilité proportionnelle à son poids : pas besoin que les
+       poids fassent 1 au total, la renormalisation est faite pour nous. Il
+       renvoie une liste (de longueur 1 ici), d'où le [0].
     """
-    tirage = probabilites(numero)
+    a_distance = rng.random() < PROPORTION_A_DISTANCE
+    tirage = [((espece, t), p) for (espece, t), p in probabilites(numero)
+              if espece.est_a_distance(t) == a_distance]
+    if not tirage:
+        tirage = probabilites(numero)
     possibles = [monstre for monstre, _ in tirage]
     poids = [p for _, p in tirage]
     return rng.choices(possibles, weights=poids)[0]

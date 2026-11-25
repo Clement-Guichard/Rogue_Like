@@ -107,10 +107,8 @@ class Jeu:
                     # K_KP_ENTER : la touche Entrée du pavé numérique.
                     if evenement.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                         self.nouvelle_partie()
-                elif evenement.key == pygame.K_a:   # coup d'épée
-                    self.joueur.attaquer()
-                elif evenement.key == pygame.K_s:   # lancer de couteau
-                    self.joueur.lancer_couteau(self.etage)
+                # A (épée) et S (couteaux) ne sont plus lus ici : on peut les
+                # garder enfoncées pour attaquer en continu (Joueur.lire_attaques).
                 elif evenement.key == pygame.K_r:   # outil de test : descendre sans marcher
                     self.etage_suivant()
 
@@ -121,16 +119,21 @@ class Jeu:
         # Le joueur ne traverse pas les monstres…
         self.joueur.mettre_a_jour(dt, self.etage, [m.hitbox for m in self.etage.monstres])
         # Son épée frappe ; les monstres tombés à 0 PV laissent leur loot
-        # puis disparaissent. On reconstruit la liste avec seulement les
-        # vivants (retirer des éléments d'une liste pendant qu'on la
-        # parcourt cause des oublis).
+        # (tout de suite, sous leur corps) et leur dépouille, qui joue leur
+        # animation de mort, puis ils quittent la liste des monstres. On
+        # reconstruit la liste avec seulement les vivants (retirer des
+        # éléments d'une liste pendant qu'on la parcourt cause des oublis).
         self.joueur.frapper(self.etage.monstres)
         for monstre in self.etage.monstres:
             if monstre.est_mort():
                 xp, objets = loot(monstre, self.images, self.rng_loot, self.etage)
                 self.joueur.gagner_xp(xp)
                 self.etage.items.extend(objets)
+                self.etage.depouilles.append(monstre.mourir(self.images))
         self.etage.monstres = [m for m in self.etage.monstres if not m.est_mort()]
+        for depouille in self.etage.depouilles:
+            depouille.mettre_a_jour(dt)
+        self.etage.depouilles = [d for d in self.etage.depouilles if not d.fini]
         monstres = self.etage.monstres
 
         self.ramasser_items(dt)
@@ -212,7 +215,8 @@ class Jeu:
         # plus bas à l'écran est dessiné en dernier, donc devant. Ça donne
         # l'impression de profondeur quand un slime passe devant le joueur.
         # Les projectiles sont triés avec eux : leur hitbox est aussi au sol.
-        entites = self.etage.monstres + [self.joueur] + self.etage.projectiles
+        entites = (self.etage.depouilles + self.etage.monstres + [self.joueur]
+                   + self.etage.projectiles)
         for entite in sorted(entites, key=lambda e: e.hitbox.bottom):
             entite.dessiner(self.ecran)
         dessiner_interface(self.ecran, self.police, self.joueur, self.images["icone_couteau"])

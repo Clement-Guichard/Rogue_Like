@@ -18,13 +18,16 @@ from config import (HITBOX_JOUEUR, ECHELLE_JOUEUR, VITESSE_JOUEUR, PV_JOUEUR,
                     DUREE_IMAGE_ANIMATION, DUREE_IMAGE_ATTAQUE,
                     IMAGES_FRAPPE, PORTEE_EPEE, ZONE_EPEE_HAUT, ZONE_EPEE_BAS, DEGATS_EPEE,
                     AFFICHER_ZONE_EPEE, COULEUR_ZONE_EPEE,
-                    COUTEAUX_DEPART, DEGATS_COUTEAU, PORTEE_COUTEAU)
+                    COUTEAUX_DEPART, DEGATS_COUTEAU, PORTEE_COUTEAU, HITBOX_COUTEAU,
+                    CADENCE_COUTEAU)
 from jeu.entites.entite import Personnage
 from jeu.entites.projectile import AttaqueDistance, sprites
 
 # Le couteau lancé : une attaque à distance comme celles des monstres.
-# Taille (1) et vitesse (VITESSE_TIR) par défaut, pour l'instant.
-ATTAQUE_COUTEAU = AttaqueDistance(sprites("couteau"), portee=PORTEE_COUTEAU)
+# Taille (1) et vitesse (VITESSE_TIR) par défaut, mais une hitbox doublée
+# (HITBOX_COUTEAU) : l'image reste la même, il touche plus facilement.
+ATTAQUE_COUTEAU = AttaqueDistance(sprites("couteau"), portee=PORTEE_COUTEAU,
+                                  agrandissement_hitbox=HITBOX_COUTEAU)
 
 
 def ancrage(image):
@@ -72,6 +75,7 @@ class Joueur(Personnage):
 
         # Couteaux : son attaque à distance (voir lancer_couteau).
         self.couteaux = COUTEAUX_DEPART     # nombre de couteaux en poche
+        self.recharge_couteau = 0.0         # s avant de pouvoir relancer (S maintenue)
         self.equiper_tir(ATTAQUE_COUTEAU, images)
         # Le couteau part du milieu du corps et n'apparaît qu'en sortant du
         # dessin, comme les tirs des monstres (voir Monstre.__init__).
@@ -145,7 +149,7 @@ class Joueur(Personnage):
         return pygame.Vector2(dx, dy)
 
     def attaquer(self):
-        """Lance un coup d'épée (appelé par Jeu quand on appuie sur A).
+        """Lance un coup d'épée (A enfoncée, voir lire_attaques).
         Sans effet si un coup est déjà en cours (on ne peut pas enchaîner
         plus vite que l'animation) ou s'il est derrière son bouclier."""
         if not self.en_attaque and not self.protege:
@@ -154,7 +158,8 @@ class Joueur(Personnage):
             self.touches = set()
 
     def lancer_couteau(self, etage):
-        """Lance un couteau (appelé par Jeu quand on appuie sur S).
+        """Lance un couteau (S enfoncée, voir lire_attaques), au plus un toutes
+        les CADENCE_COUTEAU secondes.
 
         Direction : celle des flèches enfoncées (8 directions possibles),
         ou, s'il est immobile, droit devant lui (le côté où il regarde).
@@ -162,20 +167,39 @@ class Joueur(Personnage):
         bouclier, rien ne se passe.
         Dégâts = dégâts du couteau + dégâts du joueur, comme pour l'épée.
         """
-        if self.couteaux == 0 or self.en_attaque or self.protege:
+        if self.couteaux == 0 or self.en_attaque or self.protege or self.recharge_couteau > 0:
             return
+        self.recharge_couteau = CADENCE_COUTEAU
         direction = self.lire_clavier()
         if direction.length_squared() == 0:
             direction = pygame.Vector2(-1 if self.vers_gauche else 1, 0)
         self.couteaux -= 1
-        self.tirer(direction, etage, DEGATS_COUTEAU + self.degats)
+        self.tirer(direction, etage, degats=DEGATS_COUTEAU + self.degats)
 
     # --- Mise à jour ---
+
+    def lire_attaques(self, etage):
+        """Attaques en continu : tant que A (épée) ou S (couteaux) est
+        enfoncée, il attaque, à chaque fois que c'est possible.
+
+        Avant, Jeu réagissait à l'événement KEYDOWN, qui n'arrive qu'UNE
+        fois, à l'appui. Ici, on regarde à chaque image si la touche est
+        enfoncée (get_pressed, comme pour les flèches). Pas besoin de
+        compter le temps pour l'épée : attaquer() ne fait rien tant que le
+        coup précédent n'est pas fini, donc un nouveau coup part dès la fin
+        du précédent. Les couteaux, eux, ont une cadence (recharge_couteau)."""
+        touches = pygame.key.get_pressed()
+        if touches[pygame.K_a]:
+            self.attaquer()
+        if touches[pygame.K_s]:
+            self.lancer_couteau(etage)     # sans effet pendant un coup d'épée
 
     def mettre_a_jour(self, dt, etage, obstacles=()):
         """`obstacles` : hitbox des monstres, que le joueur ne traverse pas.
         Pendant un coup d'épée, il reste sur place et garde son sens. Un
         coup commencé va jusqu'au bout : la protection ne commence qu'après."""
+        self.recharge_couteau = max(0.0, self.recharge_couteau - dt)
+        self.lire_attaques(etage)
         if self.en_attaque:
             self.avancer_attaque(dt)
             return

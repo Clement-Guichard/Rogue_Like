@@ -83,6 +83,8 @@ AFFICHER_ZONE_EPEE = False    # True pour voir le contour de la zone de frappe (
 COUTEAUX_DEPART = 10          # couteaux en poche au début de la partie
 DEGATS_COUTEAU = 5            # dégâts de l'arme, auxquels s'ajoutent ceux du joueur (provisoire)
 PORTEE_COUTEAU = 300          # px parcourus (taille 1 et vitesse VITESSE_TIR par défaut)
+HITBOX_COUTEAU = 2            # hitbox du couteau lancé × 2 (l'image garde sa taille) : plus facile de toucher
+CADENCE_COUTEAU = 0.3         # s entre deux couteaux quand on garde S enfoncée
 
 # --- Monstres (tous types) ---
 # Statistiques tirées du document « Statistiques monstres » de Clément.
@@ -107,6 +109,21 @@ DELAI_CARTE_CHEMINS = 0.15    # s entre deux calculs de la carte des distances
 DUREE_IMAGE_ANIMATION = 0.15  # s par image d'animation
 RECHARGE_MONSTRES = 3.0       # s entre deux attaques au contact (provisoire, tous les monstres)
 PORTEE_MONSTRES = 20          # px : écart max avec le joueur pour l'attaquer au contact
+# Monstres « à distance » (qui n'ont QUE des attaques à distance : basilic,
+# fantôme) : ils ne viennent pas au contact, ils se placent à cette distance
+# du joueur (de centre à centre), dans un des 8 axes de tir.
+DISTANCE_TIR_MONSTRES = 200   # px
+TOLERANCE_PLACEMENT = 10      # px : assez près du point visé, il ne bouge plus
+DISTANCES_TIR_REPLI = (160, 120, 80)   # px : essayées dans l'ordre si aucun point à 200 px ne convient (couloir)
+FACTEUR_VITESSE_RECUL = 0.5   # vitesse d'un monstre à distance quand il s'éloigne du joueur (× sa vitesse)
+PROPORTION_A_DISTANCE = 0.4   # part des monstres à distance dans le tirage (4 pour 6 au contact)
+IMMOBILISATION_TOUCHE = 0.2   # s : un monstre touché ne se déplace plus (il continue de s'animer)
+DUREE_IMAGE_MORT = 0.1      # s par image de l'animation de mort (9 ou 10 images : ≈ 1 s) ; le dragon a ses propres durées
+# Monstres au contact : près du joueur, ils viennent se placer à sa gauche
+# ou à sa droite (« de face », sur la même ligne) plutôt qu'en biais, pour
+# qu'on puisse les toucher au couteau.
+APPROCHE_FACE = 150           # px (centre à centre) : en dessous, il vise le côté du joueur
+POIDS_ALIGNEMENT = 2          # il corrige l'écart vertical 2 fois plus vite que l'horizontal
 
 # --- Attaques à distance (projectiles), monstres et plus tard joueur ---
 # Chaque attaque à distance est décrite par un objet AttaqueDistance
@@ -132,6 +149,9 @@ HITBOX_SLIME = (18, 9)        # px du pack : base du corps (image 39 × 26)
 ECHELLES_SLIME = {1: 2, 2: 2.25, 3: 2.5, 4: 2.75}
 AGRO_SLIME = 200   # px de chemin : distance à laquelle il détecte le joueur
 PORTEE_TIR_SLIME = 200   # px : distance parcourue par son projectile
+# Attaque de contact : Slime<t>/Slime<t>_AtkContact.png (4 images). Le coup porte à
+# l'image IMAGE_COUP_SLIME (numérotées à partir de 0 : 2 = la 3e, la détente / le poing tendu).
+IMAGE_COUP_SLIME = 2
 # Seuls les types 3 et 4 tirent : les types absents de ces tables n'ont pas d'attaque à distance.
 TAILLES_TIR_SLIME = {3: 1, 4: 2}   # type: taille du projectile (1 = naturelle)
 SPRITES_TIR_SLIME = {3: 1, 4: 1}   # type: nombre de sprites (tête + rémanence)
@@ -145,7 +165,7 @@ STATS_BASILIC = {
 }
 HITBOX_BASILIC = (15, 8)      # px du pack : base du corps (image 25 × 25)
 ECHELLES_BASILIC = {1: 2, 2: 2.25, 3: 2.5}
-AGRO_BASILIC = 600   # px de chemin : distance à laquelle il détecte le joueur
+AGRO_BASILIC = 450   # px de chemin : distance à laquelle il détecte le joueur
 PORTEE_TIR_BASILIC = 450   # px : distance parcourue par son projectile
 TAILLES_TIR_BASILIC = {1: 1, 2: 1, 3: 1}   # type: taille du projectile (1 = naturelle)
 SPRITES_TIR_BASILIC = {1: 1, 2: 1, 3: 1}   # type: nombre de sprites (tête + rémanence)
@@ -159,7 +179,7 @@ STATS_FANTOME = {
 }
 HITBOX_FANTOME = (12, 7)      # px du pack : base du corps (image 19 × 28)
 ECHELLES_FANTOME = {1: 2, 2: 2.25, 3: 2.5}
-AGRO_FANTOME = 500   # px de chemin : distance à laquelle il détecte le joueur
+AGRO_FANTOME = 450   # px de chemin : distance à laquelle il détecte le joueur
 PORTEE_TIR_FANTOME = {1: 550, 2: 550, 3: 825}   # type: px parcourus par son projectile (laser du T3 : 550 × 1,5)
 TAILLES_TIR_FANTOME = {1: 1, 2: 1, 3: 1.5}   # type: taille du projectile (1 = naturelle ; laser du T3 : 1,5)
 SPRITES_TIR_FANTOME = {1: 1, 2: 1, 3: 7}   # type: nombre de sprites (tête + rémanence)
@@ -176,11 +196,12 @@ STATS_SQUELETTE = {
 }
 HITBOX_SQUELETTE = (12, 7)    # px du pack : base du corps (image 19 × 20)
 ECHELLES_SQUELETTE = {1: 3, 2: 3.25, 3: 3.5, 4: 3.75}   # plus grands que les autres
-AGRO_SQUELETTE = 350   # px de chemin : distance à laquelle il détecte le joueur
+AGRO_SQUELETTE = 300   # px de chemin : distance à laquelle il détecte le joueur
 PORTEE_TIR_SQUELETTE = 300   # px : distance parcourue par son projectile
-TAILLES_TIR_SQUELETTE = {1: 1, 2: 1.33, 3: 1.66, 4: 2}   # type: taille du projectile (1 = naturelle)
-SPRITES_TIR_SQUELETTE = {1: 1, 2: 1, 3: 1, 4: 1}   # type: nombre de sprites (tête + rémanence)
-VITESSES_TIR_SQUELETTE = {1: 1.5, 2: 1.5, 3: 1.5, 4: 1.5}   # type: vitesse du projectile (× 225 px/s ; 1,5 = 337 px/s)
+TAILLES_TIR_SQUELETTE = {3: 1.66, 4: 2}   # type: taille du projectile (1 = naturelle)
+SPRITES_TIR_SQUELETTE = {3: 1, 4: 1}   # type: nombre de sprites (tête + rémanence)
+VITESSES_TIR_SQUELETTE = {3: 1.5, 4: 1.5}   # type: vitesse du projectile (× 225 px/s ; 1,5 = 337 px/s)
+IMAGE_COUP_SQUELETTE = 2   # image de son attaque au contact où le coup porte (2 = lame abattue)
 
 # --- Minotaures (classe 3) : marron, bleu, rouge ---
 STATS_MINOTAURE = {
@@ -190,12 +211,13 @@ STATS_MINOTAURE = {
 }
 HITBOX_MINOTAURE = (15, 8)    # px du pack : base du corps (image 31 × 24)
 ECHELLES_MINOTAURE = {1: 2, 2: 2.25, 3: 2.5}
-AGRO_MINOTAURE = 350   # px de chemin : distance à laquelle il détecte le joueur
+AGRO_MINOTAURE = 300   # px de chemin : distance à laquelle il détecte le joueur
 PORTEE_TIR_MINOTAURE = 300   # px : distance parcourue par son projectile
-TAILLES_TIR_MINOTAURE = {1: 1, 2: 1.5, 3: 2}   # type: taille du projectile (1 = naturelle)
-SPRITES_TIR_MINOTAURE = {1: 1, 2: 1, 3: 3}   # type: nombre de sprites (tête + rémanence)
-VITESSES_TIR_MINOTAURE = {1: 1.5, 2: 1.5, 3: 1.5}   # type: vitesse du projectile (× 225 px/s ; 1,5 = 337 px/s)
+TAILLES_TIR_MINOTAURE = {2: 1.5, 3: 2}   # type: taille du projectile (1 = naturelle)
+SPRITES_TIR_MINOTAURE = {2: 1, 3: 3}   # type: nombre de sprites (tête + rémanence)
+VITESSES_TIR_MINOTAURE = {2: 1.5, 3: 1.5}   # type: vitesse du projectile (× 225 px/s ; 1,5 = 337 px/s)
 ESPACEMENT_TIR_MINOTAURE = 3     # rémanence : position enregistrée une image sur 3
+IMAGE_COUP_MINOTAURE = 2   # image de son attaque au contact où le coup porte (2 = hache abattue)
 
 # --- Dragon (classe 4) : seul monstre du dernier étage ---
 STATS_DRAGON = {
@@ -208,6 +230,21 @@ PORTEE_TIR_DRAGON = 450   # px : distance parcourue par son projectile
 TAILLES_TIR_DRAGON = {1: 4}   # type: taille du projectile (1 = naturelle)
 SPRITES_TIR_DRAGON = {1: 1}   # type: nombre de sprites (tête + rémanence)
 VITESSES_TIR_DRAGON = {1: 1.5}   # type: vitesse du projectile (× 225 px/s ; 1,5 = 337 px/s)
+POIDS_TIR_DRAGON = 0.7   # chance de choisir la boule de feu (70 %) quand il tire
+# Traînée de flammes du dragon (sprAtkDragonTrainee.png, puis _2 à _10 :
+# 10 sprites, tête puis rémanence), sur le modèle du laser du gros fantôme.
+POIDS_TRAINEE_DRAGON = 0.3        # chance de la choisir (30 %) quand il tire
+SPRITES_TRAINEE_DRAGON = 10       # nombre de sprites (tête + rémanence)
+PORTEE_TRAINEE_DRAGON = 600       # px parcourus
+TAILLE_TRAINEE_DRAGON = 2         # flammes de 16 px × 2 (échelle des projectiles) × 2 = 64 px
+VITESSE_TRAINEE_DRAGON = 3        # × 225 px/s = 675 px/s
+ESPACEMENT_TRAINEE_DRAGON = 4     # une position gardée toutes les 4 images : ≈ 45 px entre deux flammes
+IMMOBILISATION_TRAINEE_DRAGON = 1 # s sur place après ce tir (comme le laser)
+# Mort du dragon (Dragon_mort.png, 12 images) : durée de chaque image, en s.
+# Compression (3 images), souffle de l'explosion (3, plus rapides), dissipation (6).
+DUREES_MORT_DRAGON = (0.14, 0.14, 0.14, 0.07, 0.08, 0.10, 0.11, 0.11, 0.11, 0.11, 0.11, 0.11)
+IMAGE_COUP_DRAGON = 2   # image de son attaque au contact où le coup porte (2 = flammes au plus haut)
+PORTEE_CONTACT_DRAGON = 60   # px : ses flammes (30 px × échelle 2) débordent, il frappe plus loin que les autres
 
 # --- Types de cases (ce que contient grille[ligne][colonne]) ---
 MUR = 0

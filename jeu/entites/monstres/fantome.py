@@ -1,12 +1,16 @@
 """Fantôme (classe 2), 3 types : gris, noir, gros noir (sprGhost1 à 3).
 Le gros noir lance un rayon rouge (sprAtkGost3).
 Il flotte : le décalage des pieds, calculé automatiquement par Monstre, le
-fait planer au-dessus de sa hitbox."""
+fait planer au-dessus de sa hitbox.
+
+Il n'a QUE des attaques à distance : il utilise donc l'IA « à distance »
+(il se tient à DISTANCE_TIR_MONSTRES du joueur et tire, sans venir au
+contact). Monstre le déduit tout seul de sa liste d'attaques (a_distance)."""
 
 from config import (STATS_FANTOME, HITBOX_FANTOME, ECHELLES_FANTOME, AGRO_FANTOME,
                     PORTEE_TIR_FANTOME, TAILLES_TIR_FANTOME, SPRITES_TIR_FANTOME, VITESSES_TIR_FANTOME,
                     ESPACEMENT_TIR_FANTOME, IMMOBILISATION_TIR_FANTOME)
-from jeu.entites.monstres.monstre import Monstre
+from jeu.entites.monstres.monstre import Monstre, assembler_attaques
 from jeu.entites.projectile import AttaqueDistance, sprites
 
 
@@ -33,3 +37,7 @@ class Fantome(Monstre):
                                espacement=ESPACEMENT_TIR_FANTOME,
                                immobilisation=IMMOBILISATION_TIR_FANTOME[t])
             for t in STATS}
+
+    # Liste des attaques de chaque type : son tir, et rien d'autre (aucune
+    # attaque de contact : le dictionnaire vide {}). Voir assembler_attaques.
+    ATTAQUES = assembler_attaques({}, TIRS)

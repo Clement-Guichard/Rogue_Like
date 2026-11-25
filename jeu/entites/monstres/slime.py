@@ -1,12 +1,13 @@
 """Slime (classe 1), 4 types : mini, moyen, gros, gros slime de feu
 (sprBogslium1 à 4, le 4 retouché par Clément).
 
-Ses attaques sont celles par défaut de Monstre (au contact, ou à distance
-avec son projectile TIRS) : il n'a rien à redéfinir."""
+Attaques : types 1 et 2 au contact seulement, types 3 et 4 au contact et
+à distance. Tous ont une attaque de contact : IA « contact »."""
 
-from config import (STATS_SLIME, HITBOX_SLIME, ECHELLES_SLIME, AGRO_SLIME,
+from config import (STATS_SLIME, HITBOX_SLIME, ECHELLES_SLIME, IMAGE_COUP_SLIME, AGRO_SLIME,
                     PORTEE_TIR_SLIME, TAILLES_TIR_SLIME, SPRITES_TIR_SLIME, VITESSES_TIR_SLIME)
-from jeu.entites.monstres.monstre import Monstre
+from jeu.entites.attaques import AttaqueContact
+from jeu.entites.monstres.monstre import Monstre, assembler_attaques
 from jeu.entites.projectile import AttaqueDistance, sprites
 
 
@@ -30,3 +31,13 @@ class Slime(Monstre):
                                portee=PORTEE_TIR_SLIME, taille=TAILLES_TIR_SLIME[t],
                                vitesse=VITESSES_TIR_SLIME[t])
             for t in SPRITES_TIR_SLIME}
+
+    # Liste des attaques de chaque type (voir assembler_attaques) :
+    #   - son attaque de contact, avec SA propre animation ("slime1"… : clé dans
+    #     images["contacts"]), le coup portant à l'image IMAGE_COUP_SLIME ;
+    #   - puis son tir, s'il en a un (types 3 et 4).
+    # La compréhension n'utilise que STATS (parcouru après le « for », il est
+    # lu dans la classe) et des constantes du module : elle est permise ici.
+    ATTAQUES = assembler_attaques(
+        {t: AttaqueContact(f"slime{t}", image_coup=IMAGE_COUP_SLIME) for t in STATS},
+        TIRS)

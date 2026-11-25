@@ -54,6 +54,7 @@ class Etage:
         self.monstres = self.creer_monstres(donnees["cases_monstres"], images, rng)
         self.items = []             # objets au sol (potions laissées par les monstres)
         self.projectiles = []       # attaques à distance en vol
+        self.depouilles = []        # animations de mort en cours (voir Depouille)
 
     def creer_monstres(self, cases, images, rng):
         """Un monstre par case. C'est l'étage qui décide de ce qui apparaît
@@ -113,12 +114,14 @@ class Etage:
 
     def sortie_ouverte(self):
         """Peut-on prendre l'escalier ? Toujours, sauf au dernier étage tant
-        que le dragon est en vie. any() vaut True si au moins un élément est
-        vrai : ici, s'il reste un Dragon parmi les monstres. isinstance()
+        que le dragon est en vie, ET tant que son explosion n'est pas finie
+        (sa dépouille est encore là). any() vaut True si au moins un élément
+        est vrai : ici, s'il reste un Dragon parmi les monstres. isinstance()
         demande « ce monstre est-il un Dragon ? »."""
         if not self.est_dernier():
             return True
-        return not any(isinstance(monstre, Dragon) for monstre in self.monstres)
+        return (not any(isinstance(monstre, Dragon) for monstre in self.monstres)
+                and not any(d.espece is Dragon for d in self.depouilles))
 
     def touche_escalier(self, rect):
         """Vrai si `rect` (la hitbox du joueur) chevauche l'escalier ET qu'il
