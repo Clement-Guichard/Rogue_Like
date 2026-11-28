@@ -1,14 +1,19 @@
 """Minotaure (classe 3), 3 types : marron, bleu, rouge (sprMinotaur1 à 3).
-
 Attaques : le type 1 (faible) frappe seulement au contact ; les types 2 et
-3 (puissants) frappent au contact ET tirent. Tous gardent l'IA « contact »."""
+3 (puissants) frappent au contact ET tirent. Tous gardent l'IA « contact ».
+Le minotaure 3 a aussi une deuxième attaque au contact : le tourbillon
+(30 % de ses attaques au contact, 70 % pour le coup de hache)."""
 
-from config import (STATS_MINOTAURE, HITBOX_MINOTAURE, ECHELLES_MINOTAURE, AGRO_MINOTAURE,
+from config import (STATS_MINOTAURE, DEGATS_HACHE_MINOTAURE, DEGATS_TIR_MINOTAURE, HITBOX_MINOTAURE, ECHELLES_MINOTAURE, AGRO_MINOTAURE,
                     PORTEE_TIR_MINOTAURE, TAILLES_TIR_MINOTAURE, SPRITES_TIR_MINOTAURE, VITESSES_TIR_MINOTAURE,
-                    ESPACEMENT_TIR_MINOTAURE, IMAGE_COUP_MINOTAURE)
+                    ESPACEMENT_TIR_MINOTAURE, IMAGE_COUP_MINOTAURE, POIDS_TIR_MINOTAURE,
+                    POIDS_HACHE_MINOTAURE,
+                    POIDS_TOURBILLON_MINOTAURE, PORTEE_TOURBILLON_MINOTAURE,
+                    DUREES_TOURBILLON_MINOTAURE, IMAGES_COUP_TOURBILLON_MINOTAURE,
+                    DEGATS_TOURBILLON_MINOTAURE)
 from jeu.entites.attaques import AttaqueContact
-from jeu.entites.monstres.monstre import Monstre, assembler_attaques
-from jeu.entites.projectile import AttaqueDistance, sprites
+from jeu.entites.monstres.monstre import (Monstre, assembler_attaques, contacts_par_type,
+                                          tirs_par_type)
 
 
 class Minotaure(Monstre):
@@ -19,24 +24,32 @@ class Minotaure(Monstre):
     ECHELLES = ECHELLES_MINOTAURE
     AGRO = AGRO_MINOTAURE
 
-    # Attaque à distance : seulement pour les types 2 et 3 (les clés de
-    # SPRITES_TIR_MINOTAURE). Pour chaque type t (c'est
-    # une compréhension de dictionnaire), une AttaqueDistance avec :
-    #   - ses sprites : "minotaure1", "minotaure2"… (f"minotaure{t}" colle le nom et le
-    #     numéro), suivis de ses images de rémanence s'il en a (SPRITES_TIR_MINOTAURE) ;
-    #   - la portée de l'espèce, la taille et la vitesse du type
-    #     (TAILLES_TIR_MINOTAURE, VITESSES_TIR_MINOTAURE) ;
-    #   - l'espacement de la rémanence (une image sur ESPACEMENT_TIR_MINOTAURE).
-    TIRS = {t: AttaqueDistance(sprites(f"minotaure{t}", SPRITES_TIR_MINOTAURE[t]),
-                               portee=PORTEE_TIR_MINOTAURE, taille=TAILLES_TIR_MINOTAURE[t],
-                               vitesse=VITESSES_TIR_MINOTAURE[t],
-                               espacement=ESPACEMENT_TIR_MINOTAURE)
-            for t in SPRITES_TIR_MINOTAURE}
+    # Tir : seulement les types 2 et 3 (les clés de SPRITES_TIR_MINOTAURE),
+    # avec une rémanence espacée de ESPACEMENT_TIR_MINOTAURE images.
+    TIRS = tirs_par_type("minotaure", SPRITES_TIR_MINOTAURE, nombre_sprites=SPRITES_TIR_MINOTAURE,
+                         portee=PORTEE_TIR_MINOTAURE, taille=TAILLES_TIR_MINOTAURE,
+                         vitesse=VITESSES_TIR_MINOTAURE, espacement=ESPACEMENT_TIR_MINOTAURE,
+                         poids=POIDS_TIR_MINOTAURE, degats=DEGATS_TIR_MINOTAURE)
 
-    # Liste des attaques de chaque type (voir assembler_attaques) : son
-    # attaque de contact, avec SA propre animation ("minotaure1"…), le coup
-    # portant à l'image IMAGE_COUP_MINOTAURE (hache abattue) ; puis son tir,
-    # s'il en a un (types 2 et 3).
+    # Tourbillon du minotaure 3 : il lève sa hache, tourne 6 fois sur lui-même
+    # puis reste étourdi (tout est dans l'animation, 38 images de durées
+    # différentes : durees). Un coup à chaque tour (images_coup), de
+    # DEGATS_TOURBILLON_MINOTAURE dégâts (degats). La portée compte
+    # tout autour de lui, comme pour toutes les attaques au contact (voir
+    # Monstre.joueur_a_portee) : pas besoin d'être en face.
+    TOURBILLON = AttaqueContact("minotaure_tourbillon3", portee=PORTEE_TOURBILLON_MINOTAURE,
+                                images_coup=IMAGES_COUP_TOURBILLON_MINOTAURE,
+                                durees=DUREES_TOURBILLON_MINOTAURE,
+                                degats=DEGATS_TOURBILLON_MINOTAURE,
+                                poids=POIDS_TOURBILLON_MINOTAURE)
+
+    # Tous les types : leur attaque de contact (coup à l'image
+    # IMAGE_COUP_MINOTAURE, hache abattue), puis leur tir s'ils en ont un.
+    # Le poids du coup de hache ne sert qu'au 3 (seul à avoir deux attaques
+    # au contact : un monstre qui n'en a qu'une ne tire pas au sort).
     ATTAQUES = assembler_attaques(
-        {t: AttaqueContact(f"minotaure{t}", image_coup=IMAGE_COUP_MINOTAURE) for t in STATS},
-        TIRS)
+        contacts_par_type("minotaure", STATS, image_coup=IMAGE_COUP_MINOTAURE,
+                          poids=POIDS_HACHE_MINOTAURE, degats=DEGATS_HACHE_MINOTAURE), TIRS)
+    # Le 3 ajoute le tourbillon à ses attaques (+ met deux tuples bout à
+    # bout ; l'ordre ne compte pas, Monstre les trie par sorte).
+    ATTAQUES[3] = ATTAQUES[3] + (TOURBILLON,)

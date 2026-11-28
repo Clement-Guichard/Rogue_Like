@@ -38,6 +38,7 @@ import pygame
 
 from config import VITESSE_REFERENCE, VITESSE_TIR, HITBOX_PROJECTILE, DEBUT_ESTOMPE
 from jeu.entites.entite import Entite
+from jeu.images import agrandir, miroir
 
 PAS_SIMULATION = 3          # px : pas de la simulation de trajectoire (voir trajectoire_touche)
 
@@ -68,7 +69,28 @@ class AttaqueDistance:
     immobilisation: float = 0       # s pendant lesquelles le tireur reste sur place après avoir tiré
     agrandissement_hitbox: float = 1  # multiplie la hitbox SEULE (pas l'image) : 2 = deux fois plus large et haute
     poids: float = 1                # chance relative d'être choisie parmi les tirs possibles (voir Monstre.attaquer)
+    degats: int = 0                 # dégâts du tir (monstres : + leurs dégâts propres ; le joueur passe les siens)
     orientable: bool = True         # False : l'image ne pivote pas avec la direction (flammes toujours debout)
+    # Sprites propres à certaines directions (vides : on garde `sprites`).
+    # Dessinés pour aller vers la DROITE ; vers la gauche, le jeu les
+    # retourne en miroir (voir orienter). Haut et bas ne sont jamais
+    # retournés.
+    sprites_diag_haut: tuple = ()   # diagonale montante « / »
+    sprites_diag_bas: tuple = ()    # diagonale descendante « \ » ; vide = la montante
+                                    # tournée de 90° (voir preparer_images)
+    sprites_haut: tuple = ()        # tout droit vers le haut
+    sprites_bas: tuple = ()         # tout droit vers le bas
+    # Animation en boucle : si > 0, durée (s) de chaque image ; l'animation
+    # tourne en boucle pendant tout le vol, et TOUTE la traînée montre la
+    # même image au même instant (l'onde du minotaure : ses rides doivent
+    # se raccorder d'un segment à l'autre). 0 : l'animation est jouée une
+    # fois sur la course, chaque segment garde l'image de son passage.
+    duree_boucle: float = 0
+    # Attaque tirée à la place quand le tir est vertical (None : aucune).
+    # Le dragon : sa traînée n'a pas de version verticale, il lance alors
+    # une boule de feu. (Entre guillemets : la classe n'est pas encore
+    # finie d'écrire à cet endroit, Python lira le nom plus tard.)
+    en_verticale: "AttaqueDistance | None" = None
 
     def hitbox(self):
         """(largeur, hauteur) de la hitbox du projectile, selon sa taille
@@ -77,18 +99,56 @@ class AttaqueDistance:
         return tuple(round(c * self.taille * self.agrandissement_hitbox)
                      for c in HITBOX_PROJECTILE)
 
+    def hitbox_murs(self):
+        """(largeur, hauteur) de la zone qui sert à savoir si le projectile
+        touche un MUR : la hitbox normale, mais SANS agrandissement_hitbox.
+
+        L'agrandissement sert à toucher plus facilement les monstres (le
+        couteau du joueur : 24 × 24 au lieu de 12 × 12). Contre les murs, il
+        était gênant : la zone était plus grande que la hitbox du joueur
+        (20 × 12). En longeant un mur, le couteau touchait la marge du mur
+        dès sa première image, avant même de sortir du dessin du chevalier :
+        il disparaissait sans avoir jamais été visible."""
+        return tuple(round(c * self.taille) for c in HITBOX_PROJECTILE)
+
+    def variante(self, direction):
+        """Quelles images pour un tir dans `direction` : "diag_haut",
+        "diag_bas", "haut" ou "bas" si l'attaque a des sprites pour cette
+        direction, sinon "droit" (les sprites normaux).
+        On compare à 0,1 plutôt qu'à 0 : une direction calculée avec
+        rotate() peut avoir un x ou un y minuscule (1e-16) au lieu de 0.
+        Rappel : y < 0 = vers le HAUT de l'écran (l'axe Y descend)."""
+        vers_haut = direction.y < 0
+        if abs(direction.x) > 0.1 and abs(direction.y) > 0.1:          # diagonale
+            if self.sprites_diag_haut:
+                return "diag_haut" if vers_haut else "diag_bas"
+        elif abs(direction.x) <= 0.1:                                    # verticale
+            if vers_haut and self.sprites_haut:
+                return "haut"
+            if not vers_haut and self.sprites_bas:
+                return "bas"
+        return "droit"
+
     def preparer_images(self, images):
-        """Les animations de la liste de sprites, agrandies selon la taille :
-        une liste de planches (une planche = une liste d'images). À faire une
-        fois (à la création du tireur), pas à chaque tir. transform.scale,
-        sans lissage, garde le pixel art net."""
-        planches = [images["projectiles"][cle] for cle in self.sprites]
-        if self.taille == 1:
-            return planches
-        return [[pygame.transform.scale(image, (round(image.get_width() * self.taille),
-                                                round(image.get_height() * self.taille)))
-                 for image in planche]
-                for planche in planches]
+        """Les images de l'attaque, agrandies selon sa taille, pour chaque
+        variante : {"droit": planches} et, si elle a des sprites de
+        diagonale, "diag_haut" (le dessin tel quel, « / ») et "diag_bas" (le
+        même tourné de 90° dans le sens des aiguilles d'une montre, « \\ » ;
+        rotate(-90) : un angle négatif tourne dans ce sens-là, et un quart de
+        tour est exact au pixel près). Une planche = une liste d'images.
+        À faire une fois (à la création du tireur), pas à chaque tir."""
+        def planches(cles):
+            return [[agrandir(image, self.taille) for image in images["projectiles"][cle]]
+                    for cle in cles]
+        variantes = {"droit": planches(self.sprites)}
+        for nom, cles in (("diag_haut", self.sprites_diag_haut), ("diag_bas", self.sprites_diag_bas),
+                          ("haut", self.sprites_haut), ("bas", self.sprites_bas)):
+            if cles:
+                variantes[nom] = planches(cles)
+        if "diag_haut" in variantes and "diag_bas" not in variantes:
+            variantes["diag_bas"] = [[pygame.transform.rotate(image, -90) for image in planche]
+                                     for planche in variantes["diag_haut"]]
+        return variantes
 
 
 def orienter(images, direction, tourner=True):
@@ -102,10 +162,10 @@ def orienter(images, direction, tourner=True):
     voulu. rotate() tourne dans le sens inverse des aiguilles d'une montre,
     et l'axe Y de l'écran va vers le BAS : d'où le signe moins devant dy.
     """
-    vers_gauche = direction.x < 0
+    vers_gauche = direction.x < -0.1    # pas 0 : un tir vertical n'est jamais retourné
     angle = math.degrees(math.atan2(-direction.y, abs(direction.x)))
     if vers_gauche:
-        images = [pygame.transform.flip(image, True, False) for image in images]
+        images = miroir(images)
         angle = -angle          # retourné, il faut tourner dans l'autre sens
     if not tourner:
         return images
@@ -122,13 +182,14 @@ def trajectoire_touche(depart, direction, attaque, cible, etage):
     dans l'axe ? Un mur est-il entre les deux ?
     """
     zone = pygame.FRect(0, 0, *attaque.hitbox())
+    zone_murs = pygame.FRect(0, 0, *attaque.hitbox_murs())    # comme en vol (voir Projectile)
     pas = direction.normalize() * PAS_SIMULATION
     position = pygame.Vector2(depart)
     for _ in range(int(attaque.portee // PAS_SIMULATION) + 1):
-        zone.center = position
+        zone.center = zone_murs.center = position
         if zone.colliderect(cible.hitbox):
             return True
-        if etage.murs_autour(zone):
+        if etage.murs_autour(zone_murs):
             return False
         position += pas
     return False
@@ -166,6 +227,9 @@ class Projectile(Entite):
         self.planches = [orienter(planche, self.direction, attaque.orientable) for planche in images]
         self.degats = degats
         self.portee = attaque.portee
+        # Zone testée contre les murs : plus petite que la hitbox si
+        # l'attaque a un agrandissement_hitbox (voir AttaqueDistance.hitbox_murs).
+        self.zone_murs = pygame.FRect(0, 0, *attaque.hitbox_murs())
         self.hauteur = hauteur
         self.parcouru = 0.0         # distance déjà parcourue, en pixels
         self.cache = distance_au_bord(self.direction, demi_corps)   # px parcourus invisible
@@ -178,6 +242,8 @@ class Projectile(Entite):
         self.traine = deque(maxlen=len(self.planches) - 1)
         self.espacement = attaque.espacement
         self.images_jouees = 0      # images du jeu depuis le tir (pour l'espacement)
+        self.duree_boucle = attaque.duree_boucle
+        self.age = 0.0              # secondes depuis le tir (pour l'animation en boucle)
 
     @property
     def fini(self):
@@ -202,14 +268,22 @@ class Projectile(Entite):
         s'assombrit à la fin). À partir de DEBUT_ESTOMPE de la portée,
         l'image devient de plus en plus transparente : elle « s'estompe »."""
         progression = self.progression()
-        nombre = len(self.planches[0])
-        numero = min(int(progression * nombre), nombre - 1)
+        numero = self.image_animation()
         opacite = 255
         if progression > DEBUT_ESTOMPE:
             # Opacité de 255 (opaque) à 0 (invisible) entre DEBUT_ESTOMPE et 1.
             opacite = round(255 * (1 - progression) / (1 - DEBUT_ESTOMPE))
         position = (self.hitbox.centerx, self.hitbox.centery - self.hauteur)
         return position, numero, opacite
+
+    def image_animation(self):
+        """Numéro de l'image à montrer. En boucle (duree_boucle > 0) : selon
+        le temps écoulé, et % (modulo) fait revenir à la première image après
+        la dernière. Sinon : selon la distance parcourue, joué une seule fois."""
+        nombre = len(self.planches[0])
+        if self.duree_boucle:
+            return int(self.age / self.duree_boucle) % nombre
+        return min(int(self.progression() * nombre), nombre - 1)
 
     def mettre_a_jour(self, dt, etage, cibles):
         """La traînée vieillit d'un cran, puis la tête avance et vérifie si
@@ -221,6 +295,7 @@ class Projectile(Entite):
         # vaut 0 à l'image 0, puis à `espacement`, 2 × `espacement`…
         enregistrer = self.images_jouees % self.espacement == 0
         self.images_jouees += 1
+        self.age += dt
         if not self.en_vol:
             # Plus de tête : on pousse du vide, et la traînée s'efface cran
             # après cran (appendleft ajoute au début, le dernier tombe).
@@ -243,7 +318,9 @@ class Projectile(Entite):
                 cible.recevoir_degats(self.degats, self)
                 self.en_vol = False
                 return
-        if etage.murs_autour(self.hitbox) or self.parcouru >= self.portee:
+        # La zone des murs suit le centre de la hitbox.
+        self.zone_murs.center = self.hitbox.center
+        if etage.murs_autour(self.zone_murs) or self.parcouru >= self.portee:
             self.en_vol = False
 
     def dessiner(self, surface):
@@ -253,6 +330,11 @@ class Projectile(Entite):
         planche k + 1 (la planche 0 est celle de la tête)."""
         for k, etat in reversed(list(enumerate(self.traine))):
             if etat is not None:
+                if self.duree_boucle:
+                    # Animation en boucle : l'image du moment pour tous les
+                    # segments (on garde la position et l'opacité de leur passage).
+                    position, _, opacite = etat
+                    etat = (position, self.image_animation(), opacite)
                 self.dessiner_image(surface, self.planches[k + 1], *etat)
         if self.en_vol and self.visible():
             self.dessiner_image(surface, self.planches[0], *self.etat_tete())

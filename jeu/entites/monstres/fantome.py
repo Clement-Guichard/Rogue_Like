@@ -7,10 +7,14 @@ Il n'a QUE des attaques à distance : il utilise donc l'IA « à distance »
 (il se tient à DISTANCE_TIR_MONSTRES du joueur et tire, sans venir au
 contact). Monstre le déduit tout seul de sa liste d'attaques (a_distance)."""
 
-from config import (STATS_FANTOME, HITBOX_FANTOME, ECHELLES_FANTOME, AGRO_FANTOME,
+from config import (STATS_FANTOME, DEGATS_TIR_FANTOME, HITBOX_FANTOME, ECHELLES_FANTOME, AGRO_FANTOME,
                     PORTEE_TIR_FANTOME, TAILLES_TIR_FANTOME, SPRITES_TIR_FANTOME, VITESSES_TIR_FANTOME,
-                    ESPACEMENT_TIR_FANTOME, IMMOBILISATION_TIR_FANTOME)
-from jeu.entites.monstres.monstre import Monstre, assembler_attaques
+                    ESPACEMENT_TIR_FANTOME, IMMOBILISATION_TIR_FANTOME, POIDS_TIR_FANTOME,
+                    POIDS_LASER_CHARGE_FANTOME, DEGATS_LASER_CHARGE_FANTOME, DUREES_CHARGE_FANTOME,
+                    PORTEE_LASER_CHARGE_FANTOME, SPRITES_LASER_CHARGE_FANTOME,
+                    DUREE_IMAGE_LASER_CHARGE, IMMOBILISATION_LASER_CHARGE_FANTOME)
+from jeu.entites.attaques import AttaqueChargee, AttaqueContact
+from jeu.entites.monstres.monstre import Monstre, assembler_attaques, tirs_par_type
 from jeu.entites.projectile import AttaqueDistance, sprites
 
 
@@ -22,22 +26,28 @@ class Fantome(Monstre):
     ECHELLES = ECHELLES_FANTOME
     AGRO = AGRO_FANTOME
 
-    # Attaque à distance : une par type. Pour chaque type t de STATS (c'est
-    # une compréhension de dictionnaire), une AttaqueDistance avec :
-    #   - ses sprites : "fantome1", "fantome2"… (f"fantome{t}" colle le nom et le
-    #     numéro), suivis de ses images de rémanence s'il en a (SPRITES_TIR_FANTOME) ;
-    #   - la portée de l'espèce, la taille et la vitesse du type
-    #     (TAILLES_TIR_FANTOME, VITESSES_TIR_FANTOME) ;
-    #   - l'espacement de la rémanence (une image sur ESPACEMENT_TIR_FANTOME) ;
-    #   - le temps où il reste sur place après un tir (IMMOBILISATION_TIR_FANTOME) :
-    #     le gros fantôme s'arrête 1 s pour ne pas avancer dans son laser.
-    TIRS = {t: AttaqueDistance(sprites(f"fantome{t}", SPRITES_TIR_FANTOME[t]),
-                               portee=PORTEE_TIR_FANTOME[t], taille=TAILLES_TIR_FANTOME[t],
-                               vitesse=VITESSES_TIR_FANTOME[t],
-                               espacement=ESPACEMENT_TIR_FANTOME,
-                               immobilisation=IMMOBILISATION_TIR_FANTOME[t])
-            for t in STATS}
+    # Tir : tous les types. Le laser du gros fantôme a une rémanence (une
+    # position enregistrée toutes les ESPACEMENT_TIR_FANTOME images) et le
+    # cloue sur place 1 s (IMMOBILISATION_TIR_FANTOME), pour qu'il n'avance
+    # pas dans sa propre traînée.
+    TIRS = tirs_par_type("fantome", STATS, nombre_sprites=SPRITES_TIR_FANTOME,
+                         portee=PORTEE_TIR_FANTOME, taille=TAILLES_TIR_FANTOME,
+                         vitesse=VITESSES_TIR_FANTOME, espacement=ESPACEMENT_TIR_FANTOME,
+                         immobilisation=IMMOBILISATION_TIR_FANTOME, degats=DEGATS_TIR_FANTOME,
+                         poids=POIDS_TIR_FANTOME)
 
-    # Liste des attaques de chaque type : son tir, et rien d'autre (aucune
-    # attaque de contact : le dictionnaire vide {}). Voir assembler_attaques.
+    # Son tir, et rien d'autre (aucune attaque de contact : le dictionnaire vide {}).
     ATTAQUES = assembler_attaques({}, TIRS)
+
+    # Laser chargé (28/11), fantôme 3 seulement : 40 % de ses attaques.
+    # Même vitesse, même taille et même espacement que son laser habituel,
+    # mais 12 sprites (traînée plus longue) et une animation en boucle.
+    LASER_CHARGE = AttaqueChargee(
+        tir=AttaqueDistance(sprites("fantome_charge3", SPRITES_LASER_CHARGE_FANTOME),
+                            portee=PORTEE_LASER_CHARGE_FANTOME, taille=TAILLES_TIR_FANTOME[3],
+                            vitesse=VITESSES_TIR_FANTOME[3], espacement=ESPACEMENT_TIR_FANTOME,
+                            immobilisation=IMMOBILISATION_LASER_CHARGE_FANTOME,
+                            degats=DEGATS_LASER_CHARGE_FANTOME, duree_boucle=DUREE_IMAGE_LASER_CHARGE),
+        lancer=AttaqueContact("fantome_charge3", blesse=False, durees=DUREES_CHARGE_FANTOME),
+        poids=POIDS_LASER_CHARGE_FANTOME)
+    ATTAQUES[3] = ATTAQUES[3] + (LASER_CHARGE,)

@@ -22,17 +22,43 @@ class Entite:
         """Chaque sorte d'entité (Joueur, Monstre…) redéfinit cette méthode
         pour dessiner son image."""
 
+    # --- Animation, pour les entités animées (celles qui ont les attributs
+    # image_courante et temps_image : joueur, monstres, objets au sol) ---
+
+    def image_suivante(self, dt, duree):
+        """Fait avancer l'horloge de l'animation de `dt` secondes. Quand
+        l'image courante a été montrée `duree` secondes, passe à la suivante
+        et renvoie True ; sinon renvoie False.
+        Ne revient PAS à la première image après la dernière : c'est à
+        l'appelant de décider. Une animation en boucle (marche) fait
+        image_courante %= nombre d'images ; une animation jouée une fois
+        (coup d'épée, attaque d'un monstre) s'arrête quand image_courante
+        atteint le nombre d'images.
+        On retire `duree` au lieu de remettre le temps à 0 : le petit
+        surplus est gardé, l'animation ne prend pas de retard."""
+        self.temps_image += dt
+        if self.temps_image < duree:
+            return False
+        self.temps_image -= duree
+        self.image_courante += 1
+        return True
+
+    def premiere_image(self):
+        """Revient au début de l'animation (à l'arrêt, ou pour en commencer
+        une nouvelle)."""
+        self.image_courante, self.temps_image = 0, 0.0
+
 
 class Personnage(Entite):
     def __init__(self, centre, largeur, hauteur, vitesse, pv, defense=0):
         super().__init__(centre, largeur, hauteur, vitesse)
         self.pv_max = pv
         self.pv = pv
-        self.defense = defense      # retirée de chaque coup reçu (le joueur n'en a pas)
+        self.defense = defense      # retirée de chaque coup reçu (le joueur : selon son armure, voir Joueur.gagner_xp)
         # Attaque à distance. Elle est ici, dans Personnage, et pas dans
         # Entite : les objets au sol et les projectiles sont aussi des
         # entités, et eux ne tirent pas.
-        self.tirs = {}                  # ses attaques à distance : AttaqueDistance -> ses images
+        self.tirs = {}                  # ses attaques à distance : AttaqueDistance -> {variante: images}
                                         # à la bonne taille (voir equiper_tir) ; vide = aucune
         self.hauteur_tir = 0            # px : hauteur (au-dessus des pieds) d'où part le tir, pour l'image
         self.demi_corps = (0, 0)        # px : demi-largeur et demi-hauteur du dessin ; le projectile
@@ -87,8 +113,9 @@ class Personnage(Entite):
             attaque = next(iter(self.tirs))     # la première clé du dictionnaire
         if degats is None:
             degats = self.degats
+        planches = self.tirs[attaque][attaque.variante(direction)]   # selon la direction
         etage.projectiles.append(Projectile(self, direction, attaque,
-                                            self.tirs[attaque], degats, self.hauteur_tir,
+                                            planches, degats, self.hauteur_tir,
                                             self.demi_corps))
 
     # --- Déplacement ---

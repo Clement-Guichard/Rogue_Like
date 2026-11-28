@@ -34,19 +34,25 @@ monstre.mettre_a_jour() sans savoir de quel type est le monstre, et chaque
 type réagit à sa façon.
 """
 
+import math
 import random
 
 import pygame
 
-from config import (TAILLE_CASE, MARGE_ABANDON,
-                    DUREE_IMAGE_ANIMATION, RECHARGE_MONSTRES, PORTEE_MONSTRES,
+from config import (DELAI_VISEE_LASER_CHARGE, TAILLE_CASE, MARGE_ABANDON,
+                    DUREE_IMAGE_ANIMATION,
                     ECART_MIN_TIR, DISTANCE_TIR_MONSTRES, TOLERANCE_PLACEMENT,
                     DISTANCES_TIR_REPLI, FACTEUR_VITESSE_RECUL, IMMOBILISATION_TOUCHE,
-                    APPROCHE_FACE, POIDS_ALIGNEMENT, DUREE_IMAGE_MORT)
-from jeu.entites.attaques import AttaqueContact, CONTACT_CLASSIQUE
+                    DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT, COULEUR_TOUCHE,
+                    DUREE_LUEUR_RENFORT, PERIODE_LUEUR_RENFORT, COULEUR_RENFORT,
+                    APPROCHE_FACE, POIDS_ALIGNEMENT, DUREE_IMAGE_MORT, ECHELLE_PROJECTILES,
+                    BARRE_VIE_MONSTRES, MARGE_BARRE_VIE, COULEUR_BARRE_VIE)
+from jeu.entites.attaques import AttaqueChargee, AttaqueContact, AttaqueRegard, AttaqueZone
 from jeu.entites.depouille import Depouille
 from jeu.entites.entite import Personnage
-from jeu.entites.projectile import AttaqueDistance, trajectoire_touche
+from jeu.entites.projectile import AttaqueDistance, sprites, trajectoire_touche
+from jeu.entites.zone import EffetSol, Regard, SpriteAuSol
+from jeu.images import agrandir, miroir
 from jeu.niveau.grille import VOISINES_8, case_du_point, centre_case, prochaine_case
 
 # Les 8 directions de tir, de 45° en 45°, rangées par angle (0° = vers la
@@ -76,11 +82,42 @@ def assembler_attaques(contacts, tirs):
             for t in sorted(contacts.keys() | tirs.keys())}
 
 
-def attaques_par_defaut(stats, tirs):
-    """Table ATTAQUES d'une espèce sans animation d'attaque : le contact
-    classique (son animation de marche) pour chaque type de `stats`, puis
-    son tir s'il en a un."""
-    return assembler_attaques({t: CONTACT_CLASSIQUE for t in stats}, tirs)
+def par_type(valeur, t):
+    """Un réglage de fiche peut être commun à tous les types (un nombre :
+    PORTEE_TIR_SLIME = 200) ou propre à chacun (un dictionnaire {type:
+    valeur} : TAILLES_TIR_SLIME = {3: 1, 4: 2}). Renvoie la valeur du type t
+    dans les deux cas. isinstance(valeur, dict) : « est-ce un dictionnaire ? »."""
+    return valeur[t] if isinstance(valeur, dict) else valeur
+
+
+def tirs_par_type(nom, types, nombre_sprites=1, **reglages):
+    """Table TIRS d'une espèce : {type: AttaqueDistance}, une attaque pour
+    chaque type de `types` (ceux qui tirent).
+      - ses sprites : "<nom><type>" (f"slime{t}" colle le nom et le numéro),
+        suivis de ses images de rémanence s'il en a (nombre_sprites) ;
+      - les autres réglages (portee, taille, vitesse, espacement,
+        immobilisation, poids…) sont passés tels quels à AttaqueDistance,
+        après avoir pris la valeur du type (voir par_type).
+    **reglages rassemble tous les arguments nommés restants dans un
+    dictionnaire ; **valeurs les redonne à AttaqueDistance comme arguments
+    nommés. On écrit ainsi une seule fois ce que les six fiches répétaient.
+    Exemple : tirs_par_type("slime", (3, 4), portee=200, taille={3: 1, 4: 2})
+    -> {3: AttaqueDistance(("slime3",), portee=200, taille=1),
+        4: AttaqueDistance(("slime4",), portee=200, taille=2)}"""
+    tirs = {}
+    for t in types:
+        valeurs = {cle: par_type(valeur, t) for cle, valeur in reglages.items()}
+        tirs[t] = AttaqueDistance(sprites(f"{nom}{t}", par_type(nombre_sprites, t)), **valeurs)
+    return tirs
+
+
+def contacts_par_type(nom, types, **reglages):
+    """{type: AttaqueContact} : pour chaque type, une attaque de contact avec
+    SA propre animation ("<nom><type>" : clé dans images["contacts"]) et les
+    mêmes réglages (portee, image_coup) pour tous les types, sauf ceux
+    donnés par type dans un dictionnaire (degats={1: 2, 2: 3}, voir par_type)."""
+    return {t: AttaqueContact(f"{nom}{t}", **{cle: par_type(valeur, t) for cle, valeur in reglages.items()})
+            for t in types}
 
 
 class Monstre(Personnage):
@@ -102,12 +139,14 @@ class Monstre(Personnage):
     HITBOX = (0, 0)     # (largeur, hauteur) en pixels DU PACK
     ECHELLES = {}       # échelle selon le type, ex. {1: 2, 2: 2.25}
     AGRO = 0            # px de chemin : en dessous, il détecte le joueur et le poursuit
-    PORTEE = PORTEE_MONSTRES      # px : écart avec le joueur sous lequel il cesse d'avancer
-    RECHARGE = RECHARGE_MONSTRES  # s entre deux attaques (contact ou tir)
+    BARRE_VIE = BARRE_VIE_MONSTRES  # (longueur, épaisseur, % de PV par px) de sa barre de vie
     TIRS = {}           # type: son AttaqueDistance (voir projectile.py) ;
                         # un type absent de la table n'a pas d'attaque à distance
     ATTAQUES = {}       # type: (attaques…), AttaqueContact et AttaqueDistance mêlées ;
-                        # souvent attaques_par_defaut(STATS, TIRS)
+                        # en général assembler_attaques(contacts, TIRS)
+    IA_A_DISTANCE = None  # None : IA déduite de ses attaques (voir est_a_distance) ;
+                          # True / False : IA « à distance » / « contact » imposée
+                          # (le mage 3 frappe au contact mais doit garder ses distances)
     def __init__(self, centre, images, puissance):
         # On refuse un type qui n'existe pas (par exemple un fantôme de
         # type 3) : mieux vaut une erreur claire tout de suite qu'un plantage
@@ -118,7 +157,9 @@ class Monstre(Personnage):
                              f"impossible, choisir parmi {tuple(self.STATS)}")
         self.puissance = puissance
         # On « déballe » le tuple de statistiques en quatre variables.
-        pv, defense, self.degats, vitesse = self.STATS[puissance]
+        # Dégâts propres (ajoutés à ceux de chaque attaque) et rythme (s entre
+        # deux attaques) : voir config.py.
+        pv, defense, self.degats, vitesse, self.rythme = self.STATS[puissance]
         self.echelle = self.ECHELLES[puissance]
         # La hitbox grandit avec l'échelle. round() arrondit à l'entier le
         # plus proche : une hitbox se mesure en pixels entiers.
@@ -126,17 +167,17 @@ class Monstre(Personnage):
         hauteur = round(self.HITBOX[1] * self.echelle)
         super().__init__(centre, largeur, hauteur, vitesse, pv, defense)
         self.recharge = 0.0             # secondes avant de pouvoir refrapper
-        self.immobile = 0.0             # secondes pendant lesquelles il reste sur place (après un tir)
+        self.immobile = 0.0             # secondes pendant lesquelles il reste sur place (après certains tirs, ou touché)
+        self.clignotement = 0.0         # secondes de clignotement rouge restantes (après un coup reçu)
+        self.lueur_renfort = 0.0        # secondes de lueur violette restantes (renforcé par un mage)
         self.en_chasse = False          # poursuit-il le joueur ?
         self.attaque_en_cours = None    # AttaqueContact dont il joue l'animation, ou None
 
         # Images de l'animation, tournées à droite, agrandies selon l'échelle,
         # et les mêmes retournées pour quand il va à gauche. On le fait une
         # fois ici, à la création du monstre, et pas à chaque image.
-        self.images = [self.agrandir(image)
-                       for image in images[self.NOM][puissance - 1]]
-        self.images_gauche = [pygame.transform.flip(image, True, False)
-                              for image in self.images]
+        self.images = self.agrandir(images[self.NOM][puissance - 1])
+        self.images_gauche = miroir(self.images)
         self.vers_gauche = False
         self.image_courante = 0
         self.temps_image = 0.0          # temps passé sur l'image courante
@@ -149,6 +190,8 @@ class Monstre(Personnage):
         self.decalage_pieds = self.images[0].get_height() - dessin.bottom
         # Le tir part du milieu du corps : moitié de la hauteur du dessin.
         self.hauteur_tir = dessin.height // 2
+        # Hauteur du dessin au-dessus de ses pieds : sa barre de vie se pose au-dessus.
+        self.hauteur_dessin = dessin.height
         self.demi_corps = (dessin.width / 2, dessin.height / 2)
         # Les attaques de SON type, triées par sorte avec isinstance (« cet
         # objet est-il de cette classe ? »). get() renvoie () si le type
@@ -158,8 +201,36 @@ class Monstre(Personnage):
         self.attaques_distance = [a for a in attaques if isinstance(a, AttaqueDistance)]
         for attaque in self.attaques_distance:
             self.equiper_tir(attaque, images)   # prépare les images du projectile
+        # Attaques « au sol » (AttaqueZone, le sceau du basilic 3) : leur
+        # sprite (planche agrandie comme les projectiles, voir SpriteAuSol),
+        # et celle qu'il fera au prochain tir (choisie à l'avance, voir choisir_zone).
+        self.attaques_zone = [a for a in attaques if isinstance(a, AttaqueZone)]
+        self.sprites_zone = {
+            a: SpriteAuSol(images=tuple(agrandir(image, ECHELLE_PROJECTILES)
+                                        for image in images["zones"][a.animation]),
+                           sequence=a.sequence,
+                           ancre=(a.centre[0] * ECHELLE_PROJECTILES,
+                                  a.centre[1] * ECHELLE_PROJECTILES),
+                           images_dessus=a.images_dessus)
+            for a in self.attaques_zone}
+        # Regard pétrifiant (basilic 3) : la planche de son cône, agrandie comme
+        # les projectiles (elle sera tournée vers le joueur à chaque lancer).
+        self.attaques_regard = [a for a in attaques if isinstance(a, AttaqueRegard)]
+        self.planches_regard = {a: [agrandir(image, ECHELLE_PROJECTILES) for image in images["zones"][a.cone]]
+                                for a in self.attaques_regard}
+        # Tirs précédés d'une charge (laser chargé du fantôme 3) : on prépare
+        # les images de leur projectile comme pour un tir normal. tir_charge :
+        # (attaque, direction) pendant une charge, sinon None (voir lancer_charge).
+        self.attaques_chargees = [a for a in attaques if isinstance(a, AttaqueChargee)]
+        for attaque in self.attaques_chargees:
+            self.equiper_tir(attaque.tir, images)
+        self.tir_charge = None
+        self.prochaine_zone = self.choisir_zone()
         # Quelle IA ? Voir est_a_distance.
         self.a_distance = self.est_a_distance(puissance)
+        # Sa prochaine attaque de contact, choisie à l'avance (voir
+        # choisir_contact) : c'est sa portée qui dit où il s'arrête.
+        self.prochain_contact = self.choisir_contact()
         # Animation de chaque attaque de contact : (vers la droite, vers la
         # gauche), agrandie une fois ici. Sans animation propre, c'est son
         # animation classique.
@@ -168,9 +239,30 @@ class Monstre(Personnage):
             if attaque.animation is None:
                 self.planches_contact[attaque] = (self.images, self.images_gauche)
             else:
-                droite = [self.agrandir(image) for image in images["contacts"][attaque.animation]]
-                gauche = [pygame.transform.flip(image, True, False) for image in droite]
-                self.planches_contact[attaque] = (droite, gauche)
+                planche = images["contacts"][attaque.animation]
+                if attaque.ordre:       # images rejouées dans un autre ordre (os du squelette)
+                    planche = [planche[i] for i in attaque.ordre]
+                droite = self.agrandir(planche)
+                self.planches_contact[attaque] = (droite, miroir(droite))
+        # Effets au sol de ses attaques de contact (os du squelette) : les deux
+        # couches, agrandies comme les projectiles, vers la droite et la gauche.
+        self.planches_sol = {}
+        for attaque in self.attaques_contact:
+            if attaque.effet_sol:
+                couches = {}
+                for couche in ("derriere", "devant"):
+                    cle = getattr(attaque.effet_sol, couche)
+                    droite = [agrandir(image, ECHELLE_PROJECTILES) for image in images["zones"][cle]]
+                    couches[couche] = (droite, miroir(droite))
+                self.planches_sol[attaque] = couches
+        # Animation jouée en lançant une attaque au sol (le mage qui frappe le
+        # sol de son bâton) : elle passe par le même chemin qu'une attaque de
+        # contact, mais sans coup (blesse=False).
+        for attaque in self.attaques_zone + self.attaques_regard + self.attaques_chargees:
+            for anim in (attaque.lancer, getattr(attaque, "soutien", None)):
+                if anim:
+                    droite = self.agrandir(images["contacts"][anim.animation])
+                    self.planches_contact[anim] = (droite, miroir(droite))
 
     @classmethod
     def est_a_distance(cls, puissance):
@@ -183,9 +275,16 @@ class Monstre(Personnage):
         au lieu d'un monstre (self). On peut donc l'appeler sans créer de
         monstre : Basilic.est_a_distance(2). C'est ce que fait le tirage des
         apparitions, qui doit savoir à l'avance quels monstres sont à distance.
-        any(...) : vrai si au moins un élément est vrai."""
+        any(...) : vrai si au moins un élément est vrai.
+
+        Une espèce peut imposer son IA avec IA_A_DISTANCE (True ou False) :
+        le mage 3 a une frappe au contact, mais c'est un lanceur de sorts. Il
+        garde ses distances et ne frappe que si le joueur vient au contact."""
+        if cls.IA_A_DISTANCE is not None:
+            return cls.IA_A_DISTANCE
         attaques = cls.ATTAQUES.get(puissance, ())
-        return (any(isinstance(a, AttaqueDistance) for a in attaques)
+        return (any(isinstance(a, (AttaqueDistance, AttaqueZone, AttaqueRegard, AttaqueChargee))
+                    for a in attaques)
                 and not any(isinstance(a, AttaqueContact) for a in attaques))
 
     def recevoir_degats(self, degats, source=None):
@@ -193,9 +292,15 @@ class Monstre(Personnage):
         Personnage), puis le monstre est cloué sur place IMMOBILISATION_TOUCHE
         secondes : il ne se déplace plus mais continue de s'animer (et peut
         toujours attaquer). max() : si une immobilisation plus longue est
-        déjà en cours (après le laser du gros fantôme), on la garde."""
+        déjà en cours (après le laser du gros fantôme), on la garde.
+        Au début de cette immobilisation, il clignote en rouge pendant
+        DUREE_CLIGNOTEMENT secondes (voir dessiner). Le clignotement a son
+        propre compte à rebours : il est plus court que l'immobilisation, et
+        une immobilisation qui ne vient pas d'un coup (après un tir) ne doit
+        pas le faire clignoter."""
         super().recevoir_degats(degats, source)
         self.immobile = max(self.immobile, IMMOBILISATION_TOUCHE)
+        self.clignotement = DUREE_CLIGNOTEMENT
 
     def mourir(self, images):
         """Sa dépouille : l'animation de mort de son type ("slime2"…), agrandie
@@ -203,18 +308,15 @@ class Monstre(Personnage):
         Si le fichier de mort manque, la liste d'images est vide : la
         dépouille est finie tout de suite (le monstre disparaît comme avant)."""
         planche = images["morts"].get(f"{self.NOM}{self.puissance}", [])
-        animation = [self.agrandir(image) for image in planche]
+        animation = self.agrandir(planche)
         if self.vers_gauche:
-            animation = [pygame.transform.flip(image, True, False) for image in animation]
+            animation = miroir(animation)
         durees = self.DUREES_MORT or [DUREE_IMAGE_MORT] * len(animation)
         return Depouille(self.hitbox, animation, durees, self.decalage_pieds, type(self))
 
-    def agrandir(self, image):
-        """Image agrandie `echelle` fois (tailles arrondies au pixel).
-        transform.scale (sans lissage) garde le pixel art net."""
-        taille = (round(image.get_width() * self.echelle),
-                  round(image.get_height() * self.echelle))
-        return pygame.transform.scale(image, taille)
+    def agrandir(self, planche):
+        """Les images d'une planche agrandies à l'échelle du monstre."""
+        return [agrandir(image, self.echelle) for image in planche]
 
     # --- Attaques ---
 
@@ -222,22 +324,44 @@ class Monstre(Personnage):
         """Choisit et lance une attaque, si la recharge est finie et qu'il
         n'est pas déjà en train de frapper. Une seule recharge pour toutes.
 
-        1. Contact : parmi ses attaques de contact dont le joueur est à
-           portée, une au hasard (random.choice). Il commence son animation ;
-           le coup portera plus tard (voir avancer_contact).
+        1. Contact : si le joueur est à portée de l'attaque de contact
+           qu'il a choisie à l'avance (prochain_contact), il la lance et en
+           choisit une nouvelle. Il commence son animation ; le coup portera
+           plus tard (voir avancer_contact).
         2. Sinon, à distance : parmi ses attaques à distance qui peuvent
            toucher le joueur, une au hasard, selon leur poids (le dragon :
            boule de feu 0,7, traînée 0,3). random.choices tire un élément
            avec une chance proportionnelle à son poids ; il renvoie une liste
            (d'un seul élément ici), d'où le [0]. Si une seule attaque peut
-           toucher, c'est elle, quel que soit son poids.
+           toucher, c'est elle, quel que soit son poids. Si le tir choisi
+           est vertical et que l'attaque a une remplaçante (en_verticale),
+           c'est la remplaçante qui part : le tirage reste le même.
         """
         if self.recharge > 0 or self.attaque_en_cours:
             return
-        contacts = [a for a in self.attaques_contact if self.joueur_a_portee(joueur, a.portee)]
-        if contacts:
-            self.commencer_contact(random.choice(contacts), joueur)
-            self.recharge = self.RECHARGE
+        if self.prochain_contact and self.joueur_a_portee(joueur, self.prochain_contact.portee):
+            self.commencer_contact(self.prochain_contact, joueur)
+            if self.prochain_contact.effet_sol:
+                self.poser_effet_sol(self.prochain_contact, etage)
+            self.prochain_contact = self.choisir_contact()
+            self.recharge = self.rythme
+            return
+        # Attaque au sol tirée à l'avance : il attend que le joueur soit à
+        # portée et visible pour la poser (et ne tire pas en attendant).
+        # Le regard pétrifiant (basilic 3) passe par le même tirage à l'avance.
+        # Le laser chargé (fantôme 3) aussi : il attend que le joueur soit dans
+        # un de ses 8 axes (comme pour un tir), puis commence sa charge.
+        if isinstance(self.prochaine_zone, AttaqueChargee):
+            direction = self.direction_de_tir(joueur, etage, self.prochaine_zone.tir)
+            if direction is not None:
+                self.lancer_charge(self.prochaine_zone, direction, joueur)
+            return
+        if self.prochaine_zone:
+            if self.zone_possible(joueur, etage, self.prochaine_zone):
+                if isinstance(self.prochaine_zone, AttaqueRegard):
+                    self.lancer_regard(self.prochaine_zone, joueur, etage)
+                else:
+                    self.poser_zone(self.prochaine_zone, etage)
             return
         tirs = []                       # (attaque, direction) des tirs possibles
         for attaque in self.attaques_distance:
@@ -247,54 +371,247 @@ class Monstre(Personnage):
         if tirs:
             poids = [attaque.poids for attaque, _ in tirs]
             attaque, direction = random.choices(tirs, weights=poids)[0]
-            self.tirer(direction, etage, attaque=attaque)
-            self.recharge = self.RECHARGE
+            if attaque.en_verticale and abs(direction.x) < 0.1:     # tir vertical
+                attaque = attaque.en_verticale
+            self.tirer(direction, etage, attaque=attaque, degats=attaque.degats + self.degats)
+            self.recharge = self.rythme
+            self.prochaine_zone = self.choisir_zone()
             # Certaines attaques le clouent sur place un moment (le gros
             # fantôme, pour ne pas avancer dans la traînée de son laser).
             self.immobile = attaque.immobilisation
         # Sinon la recharge reste à 0 : il réessaiera à l'image suivante,
         # et tirera dès que le joueur passera dans un de ses axes.
 
+    def choisir_zone(self):
+        """Tire au hasard si sa prochaine attaque à distance sera une attaque
+        au sol (laquelle) ou un tir (None). Les tirs comptent ensemble, avec
+        la somme de leurs poids : basilic 3 = sceau 0,4 contre tir 0,6, donc
+        40 % de sceaux. None aussi s'il n'a pas d'attaque au sol.
+
+        Pourquoi à l'avance, comme choisir_contact ? Le tir ne part que si le
+        joueur est dans un des 8 axes ; le sceau, dès qu'il est à portée.
+        Choisis au dernier moment parmi ceux qui sont possibles, le sceau
+        sortirait presque à chaque fois (le joueur est rarement pile dans un
+        axe). Tiré à l'avance, chacun sort selon son poids."""
+        speciales = self.attaques_zone + self.attaques_regard + self.attaques_chargees   # au sol, regard, chargé
+        if not speciales:
+            return None
+        choix = speciales + [None]
+        poids = ([a.poids for a in speciales]
+                 + [sum(a.poids for a in self.attaques_distance)])
+        return random.choices(choix, weights=poids)[0]
+
+    def zone_possible(self, joueur, etage, attaque):
+        """Peut-il poser l'attaque au sol sur le joueur ? Il faut qu'il soit à
+        portée (distance entre les centres) et qu'aucun mur ne les sépare
+        (ligne_libre, la même vérification que pour se placer de face)."""
+        centre = pygame.Vector2(self.hitbox.center)
+        return (centre.distance_to(joueur.hitbox.center) <= attaque.portee
+                and ligne_libre(self.hitbox.center, joueur.hitbox.center, etage.praticables))
+
+    def poser_zone(self, attaque, etage):
+        """Demande à l'étage de lancer la colonne sous le joueur, avec SES
+        réglages (l'étage s'occupe du reste : voir Etage.atk_en_un_point).
+        Puis immobilisation, recharge, et tirage de la prochaine attaque à distance."""
+        if attaque.soutien and random.random() < attaque.proba_soutien and etage.joueur:
+            # Parfois, un sort de soutien à la place (mage) : il joue son
+            # animation sur place ; l'effet arrive à l'image du buff.
+            self.commencer_contact(attaque.soutien, etage.joueur)
+            duree = sum(attaque.soutien.durees)
+            self.immobile = duree
+            self.recharge = duree + self.rythme
+            self.prochaine_zone = self.choisir_zone()
+            return
+        degats = attaque.degats + self.degats      # ceux de l'attaque + ses dégâts propres
+        etage.atk_en_un_point(self.sprites_zone[attaque], degats, attaque.moment,
+                              attaque.rayons, attaque.repetitions, attaque.pause,
+                              source=self)
+        if attaque.lancer and etage.joueur:
+            self.commencer_contact(attaque.lancer, etage.joueur)   # il joue son animation de lancer
+        # Bloqué (sur place, sans attaquer) jusqu'à la fin de la dernière
+        # colonne, puis son rythme habituel avant la prochaine attaque.
+        # Durée des colonnes : répétitions × animation + pauses entre elles.
+        duree = (attaque.repetitions * sum(d for _, d in attaque.sequence)
+                 + (attaque.repetitions - 1) * attaque.pause)
+        self.immobile = max(attaque.immobilisation, duree)
+        self.recharge = duree + self.rythme
+        self.prochaine_zone = self.choisir_zone()
+
+    def lancer_regard(self, attaque, joueur, etage):
+        """Regard pétrifiant : il se tourne vers le joueur et joue l'animation
+        de son œil qui s'allume (sans coup), et l'étage reçoit le cône de
+        lumière (Regard, rangé avec les projectiles), tourné vers le joueur.
+        Il reste sur place jusqu'à la fin, puis son rythme habituel.
+        Angle : atan2 donne l'angle du vecteur monstre -> joueur ; -vers.y
+        car l'axe Y de l'écran descend alors que rotate() compte les angles
+        vers le haut."""
+        self.commencer_contact(attaque.lancer, joueur)
+        vers = pygame.Vector2(joueur.hitbox.center) - pygame.Vector2(self.hitbox.center)
+        angle = math.degrees(math.atan2(-vers.y, vers.x))
+        etage.projectiles.append(Regard(self, attaque, self.planches_regard[attaque],
+                                        self.point_oeil(attaque), angle))
+        duree = len(self.planches_regard[attaque]) * attaque.duree_image
+        self.immobile = duree
+        self.recharge = duree + self.rythme
+        self.prochaine_zone = self.choisir_zone()
+
+    def lancer_charge(self, attaque, direction, joueur):
+        """Début du laser chargé : il se tourne vers le joueur et joue son
+        animation de charge (les yeux qui s'allument, sans coup). La direction
+        est gardée dans tir_charge ; DELAI_VISEE_LASER_CHARGE s plus tard, il
+        vise une dernière fois (viser_charge), et le tir part à la fin de
+        l'animation (tirer_charge) dans cette direction finale.
+        Il reste sur place pendant la charge ; recharge = charge + rythme."""
+        self.commencer_contact(attaque.lancer, joueur)
+        self.tir_charge = (attaque, direction)
+        self.temps_charge = 0.0         # s depuis le début de la charge
+        self.vise = False               # a-t-il déjà visé une dernière fois ?
+        duree = sum(attaque.lancer.durees)
+        self.immobile = duree
+        self.recharge = duree + self.rythme
+        self.prochaine_zone = self.choisir_zone()
+
+    def viser_charge(self, joueur, etage):
+        """Dernière visée, au milieu de la charge : il se tourne vers le
+        joueur et prend la direction de tir qui le touche (direction_de_tir).
+        Si aucune ne le touche (hors des axes, trop près, derrière un mur),
+        il prend quand même, parmi les 8 directions, la plus proche de celle
+        du joueur : le laser partira, et pourra le manquer.
+        max(..., key=vers.dot) : la direction dont le produit scalaire avec
+        le vecteur monstre -> joueur est le plus grand, donc la mieux alignée."""
+        attaque, direction = self.tir_charge
+        self.vers_gauche = joueur.hitbox.centerx < self.hitbox.centerx
+        nouvelle = self.direction_de_tir(joueur, etage, attaque.tir)
+        if nouvelle is None:
+            vers = pygame.Vector2(joueur.hitbox.center) - pygame.Vector2(self.hitbox.center)
+            if vers.length() > 0:
+                nouvelle = max(DIRECTIONS_TIR, key=vers.dot)
+        self.tir_charge = (attaque, nouvelle or direction)
+        self.vise = True
+
+    def tirer_charge(self, etage):
+        """Fin de la charge : le laser part dans la direction gardée."""
+        attaque, direction = self.tir_charge
+        self.tir_charge = None
+        self.tirer(direction, etage, attaque=attaque.tir, degats=attaque.tir.degats + self.degats)
+        self.immobile = attaque.tir.immobilisation
+
+    def point_oeil(self, attaque):
+        """Point de l'écran où se trouve son œil (attaque.oeil, en px du
+        dessin) dans l'image de l'animation `lancer`, posée comme dans
+        dessiner : bas de l'image sur ses pieds, centrée sur la hitbox.
+        Regardant à gauche, l'image est retournée : x part de la droite."""
+        image = self.planches_contact[attaque.lancer][0][0]
+        largeur, hauteur = image.get_size()
+        bas = (self.hitbox.bottom + self.decalage_pieds
+               + round(attaque.lancer.decalage_bas * self.echelle))
+        x = attaque.oeil[0] * self.echelle
+        if self.vers_gauche:
+            x = largeur - x
+        return (self.hitbox.centerx - largeur // 2 + x, bas - hauteur + attaque.oeil[1] * self.echelle)
+
+    def poser_effet_sol(self, attaque, etage):
+        """Pose l'effet au sol d'une attaque de contact (os du squelette) sous
+        ses pieds : deux couches, rangées avec les projectiles. C'est lui qui
+        blesse (l'animation du squelette a blesse=False)."""
+        degats = attaque.degats + self.degats
+        for couche, (droite, gauche) in self.planches_sol[attaque].items():
+            images = gauche if self.vers_gauche else droite
+            etage.projectiles.append(EffetSol(self, self.hitbox.center, attaque.effet_sol, images,
+                                              degats, self.vers_gauche, couche))
+
+    def choisir_contact(self):
+        """Tire au hasard sa prochaine attaque de contact, selon leurs poids
+        (le dragon : onde de choc 0,6, combustion 0,4). None s'il n'en a pas.
+
+        Pourquoi la choisir À L'AVANCE ? Parce que chaque attaque a sa
+        portée, et que c'est elle qui dit jusqu'où il s'approche. S'il
+        choisissait au dernier moment parmi celles qui touchent, le dragon
+        entrerait toujours d'abord dans la grande portée de l'onde (160 px)
+        avant celle des flammes (60 px) : il ferait presque toujours l'onde.
+        Choisie avant, chaque attaque sort selon son poids, et il s'arrête
+        à la bonne distance pour elle. Une seule attaque : pas de tirage."""
+        if len(self.attaques_contact) <= 1:
+            return self.attaques_contact[0] if self.attaques_contact else None
+        poids = [attaque.poids for attaque in self.attaques_contact]
+        return random.choices(self.attaques_contact, weights=poids)[0]
+
+    @property
+    def portee_contact(self):
+        """Portée de sa prochaine attaque de contact : il s'arrête là pour
+        la lancer (voir ia_contact). @property : on l'utilise comme un
+        attribut (self.portee_contact), mais sa valeur est recalculée à
+        chaque lecture. 0 s'il n'a pas d'attaque de contact."""
+        return self.prochain_contact.portee if self.prochain_contact else 0
+
     def commencer_contact(self, attaque, joueur):
         """Début d'une attaque de contact : il se tourne vers le joueur et
         repart de la première image de l'animation de l'attaque."""
         self.attaque_en_cours = attaque
         self.vers_gauche = joueur.hitbox.centerx < self.hitbox.centerx
-        self.image_courante, self.temps_image = 0, 0.0
-        self.porter_coup(joueur)        # au cas où le coup porte dès l'image 0
+        self.premiere_image()
+        self.porter_coup(joueur, None)  # au cas où le coup porte dès l'image 0
 
-    def avancer_contact(self, dt, joueur):
-        """Fait avancer l'animation de l'attaque en cours, une image toutes
-        les DUREE_IMAGE_ANIMATION secondes. Après la dernière, l'attaque est
-        finie (pas de modulo : elle ne se répète pas)."""
-        self.temps_image += dt
-        if self.temps_image < DUREE_IMAGE_ANIMATION:
+    def avancer_contact(self, dt, joueur, etage=None):
+        """Fait avancer l'animation de l'attaque en cours. Chaque image dure
+        DUREE_IMAGE_ANIMATION secondes, sauf si l'attaque donne ses propres
+        durées (durees : une par image, comme le tourbillon du minotaure 3).
+        Après la dernière image, l'attaque est finie (pas de modulo : elle
+        ne se répète pas)."""
+        attaque = self.attaque_en_cours
+        # Laser chargé : dernière visée DELAI_VISEE_LASER_CHARGE s après le début.
+        if self.tir_charge and attaque is self.tir_charge[0].lancer:
+            self.temps_charge += dt
+            if not self.vise and self.temps_charge >= DELAI_VISEE_LASER_CHARGE and etage:
+                self.viser_charge(joueur, etage)
+        if attaque.durees:
+            duree = attaque.durees[self.image_courante]
+        else:
+            duree = DUREE_IMAGE_ANIMATION
+        if not self.image_suivante(dt, duree):
             return
-        self.temps_image -= DUREE_IMAGE_ANIMATION
-        self.image_courante += 1
         if self.image_courante == len(self.planches_contact[self.attaque_en_cours][0]):
             self.attaque_en_cours = None
             self.image_courante = 0
+            # C'était la charge du laser : le tir part maintenant.
+            if self.tir_charge and attaque is self.tir_charge[0].lancer and etage:
+                self.tirer_charge(etage)
             return
-        self.porter_coup(joueur)
+        self.porter_coup(joueur, etage)
 
-    def porter_coup(self, joueur):
+    def porter_coup(self, joueur, etage=None):
         """À l'image du coup, le joueur prend les dégâts s'il est encore à
         portée : en s'écartant pendant l'animation, il peut l'esquiver.
         image_coup peut être négatif (-1 = dernière image) : le modulo par le
-        nombre d'images le ramène à un numéro normal (-1 % 4 = 3)."""
+        nombre d'images le ramène à un numéro normal (-1 % 4 = 3).
+
+        Une attaque peut frapper plusieurs fois (images_coup : le tourbillon
+        du minotaure 3 frappe à chaque tour). « attaque.images_coup or
+        (attaque.image_coup,) » : la liste des images de coup si elle n'est
+        pas vide, sinon un tuple qui ne contient que image_coup. À chaque
+        coup, on revérifie la portée : le joueur qui s'éloigne pendant les
+        premiers tours évite les suivants.
+        Dégâts d'un coup : ceux de l'attaque + les dégâts propres du monstre."""
         attaque = self.attaque_en_cours
+        if attaque.buff and etage and self.image_courante == attaque.buff.image:
+            # Sceau de soutien : l'étage renforce les monstres autour de lui.
+            rx, ry = attaque.buff.rayons
+            etage.buff_de_zone((self.hitbox.center, (rx * self.echelle, ry * self.echelle)),
+                               attaque.buff.soin, attaque.buff.degats_bonus)
+        if not attaque.blesse:          # animation seule (lancer d'un sceau, soutien)
+            return
         nombre = len(self.planches_contact[attaque][0])
-        if (self.image_courante == attaque.image_coup % nombre
-                and self.joueur_a_portee(joueur, attaque.portee)):
-            joueur.recevoir_degats(self.degats, self)
+        coups = {image % nombre for image in (attaque.images_coup or (attaque.image_coup,))}
+        if self.image_courante in coups and self.joueur_a_portee(joueur, attaque.portee):
+            joueur.recevoir_degats(attaque.degats + self.degats, self)
 
     def joueur_a_portee(self, joueur, portee=None):
         """Vrai si l'écart entre les deux hitbox est d'au plus `portee` px
-        (PORTEE si on ne précise rien) : on agrandit la hitbox du monstre de
-        `portee` de chaque côté et on regarde si elle touche celle du joueur."""
+        (la portée de sa prochaine attaque de contact si on ne précise rien) :
+        on agrandit la hitbox du monstre de `portee` de chaque côté et on
+        regarde si elle touche celle du joueur."""
         if portee is None:
-            portee = self.PORTEE
+            portee = self.portee_contact
         zone = self.hitbox.inflate(2 * portee, 2 * portee)
         return zone.colliderect(joueur.hitbox)
 
@@ -316,6 +633,13 @@ class Monstre(Personnage):
         lui est le plus grand (plus deux vecteurs sont alignés, plus leur
         produit scalaire est grand). Puis on vérifie qu'un tir dans cette
         direction le toucherait vraiment (trajectoire_touche).
+
+        Il ne tire pas dans son dos : tourné vers la droite, pas de tir vers
+        la gauche (ni en diagonale vers la gauche), et inversement. Sans
+        cette règle, un monstre qui recule (tourné vers sa fuite) tirait
+        derrière lui. Haut et bas restent permis : ils ne sont pas dans son
+        dos. S'il veut tirer, il doit d'abord se retourner (il le fait tout
+        seul quand il s'arrête : voir mettre_a_jour).
         """
         if self.ecart_avec(joueur) < ECART_MIN_TIR:
             return None
@@ -323,9 +647,19 @@ class Monstre(Personnage):
         if vers_joueur.length() > attaque.portee + joueur.hitbox.width:
             return None             # bien trop loin : inutile de simuler le tir
         direction = max(DIRECTIONS_TIR, key=vers_joueur.dot)
+        if self.dans_son_dos(direction):
+            return None
         if trajectoire_touche(self.hitbox.center, direction, attaque, joueur, etage):
             return direction
         return None
+
+    def dans_son_dos(self, direction):
+        """Vrai si `direction` part vers le côté opposé à celui où il regarde.
+        0,1 et pas 0 : les directions sont calculées avec des cosinus, et
+        un tir vertical peut avoir un x minuscule (6e-17) au lieu de 0."""
+        if self.vers_gauche:
+            return direction.x > 0.1
+        return direction.x < -0.1
 
     # --- Comportement commun ---
 
@@ -352,11 +686,13 @@ class Monstre(Personnage):
         # au contact pendant ce temps).
         self.recharge = max(0.0, self.recharge - dt)
         self.immobile = max(0.0, self.immobile - dt)
+        self.clignotement = max(0.0, self.clignotement - dt)
+        self.lueur_renfort = max(0.0, self.lueur_renfort - dt)
 
         # Pendant une attaque de contact, il reste sur place et joue
         # l'animation de l'attaque jusqu'au bout.
         if self.attaque_en_cours:
-            self.avancer_contact(dt, joueur)
+            self.avancer_contact(dt, joueur, etage)
             return
 
         # Où aller ? Chaque IA renvoie une direction (vecteur nul = rester
@@ -378,8 +714,13 @@ class Monstre(Personnage):
 
         # Regarde dans le sens où il va (on garde le sens précédent s'il se
         # déplace presque à la verticale, pour éviter qu'il clignote).
-        # Un monstre à distance arrêté, lui, regarde le joueur qu'il vise.
-        if direction.length_squared() == 0 and self.a_distance and self.en_chasse:
+        # Un monstre à distance arrêté DE LUI-MÊME regarde le joueur qu'il
+        # vise. Mais pas s'il est cloué sur place (immobile > 0 : il vient
+        # d'être frappé, ou de tirer) : il garde alors son sens. Sinon, un
+        # monstre qui fuit se retournait vers le joueur à chaque coup reçu,
+        # puis repartait : il alternait sans arrêt entre droite et gauche.
+        if (direction.length_squared() == 0 and self.a_distance and self.en_chasse
+                and self.immobile == 0):
             direction = pygame.Vector2(joueur.hitbox.centerx - self.hitbox.centerx, 0)
         if direction.x < -0.1:
             self.vers_gauche = True
@@ -426,10 +767,11 @@ class Monstre(Personnage):
     def point_de_face(self, joueur, etage):
         """Point où se placer pour frapper le joueur de face : même hauteur
         que lui, à côté, juste assez près pour être à portée (les deux
-        demi-largeurs + la moitié de PORTEE). On essaie d'abord le côté où
+        demi-largeurs + la moitié de la portée de sa prochaine attaque de
+        contact). On essaie d'abord le côté où
         se trouve déjà le monstre, puis l'autre. None si aucun ne convient
         (dans la roche, ou mur sur le chemin)."""
-        ecart = (self.hitbox.width + joueur.hitbox.width) / 2 + self.PORTEE / 2
+        ecart = (self.hitbox.width + joueur.hitbox.width) / 2 + self.portee_contact / 2
         cote = 1 if self.hitbox.centerx >= joueur.hitbox.centerx else -1
         for sens in (cote, -cote):
             point = pygame.Vector2(joueur.hitbox.centerx + sens * ecart, joueur.hitbox.centery)
@@ -486,6 +828,12 @@ class Monstre(Personnage):
              pour un vrai tir : trajectoire_touche, avec sa 1re attaque).
         Le test 3 est le plus coûteux : on ne le fait qu'en dernier, si
         les deux autres sont bons (and s'arrête au premier Faux)."""
+        if not self.attaques_distance:
+            # Que des attaques au sol (mage 1) : pas de trajectoire à tester,
+            # il suffit de voir le joueur depuis ce point.
+            return (case_du_point(*point) in etage.praticables
+                    and ligne_libre(self.hitbox.center, point, etage.praticables)
+                    and ligne_libre(point, joueur.hitbox.center, etage.praticables))
         return (case_du_point(*point) in etage.praticables
                 and ligne_libre(self.hitbox.center, point, etage.praticables)
                 and trajectoire_touche(point, -axe, self.attaques_distance[0],
@@ -543,13 +891,10 @@ class Monstre(Personnage):
         """Fait défiler les images quand le monstre bouge ; à l'arrêt, il
         reste sur la première."""
         if not en_mouvement:
-            self.image_courante, self.temps_image = 0, 0.0
-            return
-        self.temps_image += dt
-        if self.temps_image >= DUREE_IMAGE_ANIMATION:
-            self.temps_image -= DUREE_IMAGE_ANIMATION
+            self.premiere_image()
+        elif self.image_suivante(dt, DUREE_IMAGE_ANIMATION):
             # % (modulo) : après la dernière image, on revient à la première.
-            self.image_courante = (self.image_courante + 1) % len(self.images)
+            self.image_courante %= len(self.images)
 
     def dessiner(self, surface):
         """L'image est posée sur la hitbox, centrée, le bas du dessin sur le
@@ -561,18 +906,75 @@ class Monstre(Personnage):
             droite, gauche = self.images, self.images_gauche
         images = gauche if self.vers_gauche else droite
         image = images[self.image_courante]
+        if self.en_rouge():
+            image = teinter(image, COULEUR_TOUCHE)
+        elif self.en_violet():          # renforcé par un mage (le rouge passe avant)
+            image = teinter(image, COULEUR_RENFORT)
         position = image.get_rect(midbottom=(self.hitbox.centerx,
                                              self.hitbox.bottom + self.decalage_pieds))
+        if self.attaque_en_cours:       # image qui déborde sous les pieds (onde du mage)
+            position.y += round(self.attaque_en_cours.decalage_bas * self.echelle)
         surface.blit(image, position)
+        self.dessiner_barre_vie(surface)
+
+    def dessiner_barre_vie(self, surface):
+        """Barre rouge au-dessus du dessin : elle perd 1 px tous les
+        `pourcent` % de PV perdus (BARRE_VIE). Calcul en nombres entiers :
+        PV perdus × 100 / PV max = % perdus ; // pourcent = px perdus
+        (// est la division entière : 14 // 5 = 2). Le bord gauche reste fixe,
+        la barre raccourcit par la droite.
+        Les pieds sont sur le bas de la hitbox (voir decalage_pieds) : le haut
+        du dessin est donc hauteur_dessin px plus haut."""
+        longueur, epaisseur, pourcent = self.BARRE_VIE
+        perdus = (self.pv_max - self.pv) * 100 // (self.pv_max * pourcent)
+        reste = max(0, longueur - perdus)
+        if reste == 0:
+            return
+        gauche = round(self.hitbox.centerx - longueur / 2)
+        haut = round(self.hitbox.bottom - self.hauteur_dessin - MARGE_BARRE_VIE - epaisseur)
+        pygame.draw.rect(surface, COULEUR_BARRE_VIE, (gauche, haut, reste, epaisseur))
+
+    def briller_renfort(self):
+        """Il vient d'être soigné / renforcé par un sceau de soutien : il
+        clignote en violet DUREE_LUEUR_RENFORT secondes (voir en_violet)."""
+        self.lueur_renfort = DUREE_LUEUR_RENFORT
+
+    def en_violet(self):
+        """Vrai pendant les phases violettes de la lueur de renfort : même
+        calcul que en_rouge (phases paires colorées, impaires normales)."""
+        if self.lueur_renfort == 0:
+            return False
+        ecoule = DUREE_LUEUR_RENFORT - self.lueur_renfort
+        return int(ecoule / PERIODE_LUEUR_RENFORT) % 2 == 0
+
+    def en_rouge(self):
+        """Vrai pendant les phases rouges du clignotement.
+
+        Le temps déjà écoulé depuis le coup, divisé par la durée d'une
+        phase et arrondi vers le bas (int), numérote les phases : 0, 1, 2,
+        3… Les phases paires (0, 2…) sont rouges, les impaires normales :
+        % 2 donne le reste de la division par 2 (0 = pair). Le monstre
+        devient donc rouge TOUT DE SUITE au moment du coup (phase 0)."""
+        if self.clignotement == 0:
+            return False
+        ecoule = DUREE_CLIGNOTEMENT - self.clignotement
+        return int(ecoule / PERIODE_CLIGNOTEMENT) % 2 == 0
 
 
-def ajouter_attaque(attaques, attaque):
-    """Copie de la table ATTAQUES {type: (attaques…)} avec `attaque` ajoutée
-    à la fin de la liste de chaque type (le dragon : sa traînée de flammes).
-    C'est une fonction, et pas une compréhension écrite directement dans la
-    classe Dragon, à cause du piège Python : dans le corps d'une classe, une
-    compréhension ne voit pas les autres attributs de la classe (NameError)."""
-    return {t: liste + (attaque,) for t, liste in attaques.items()}
+def teinter(image, couleur):
+    """Copie de `image` teintée de `couleur` (pour le clignotement rouge).
+
+    fill() avec BLEND_RGB_MAX garde, pour chaque pixel et chaque canal
+    (rouge, vert, bleu), le plus grand des deux : le pixel ou `couleur`.
+    Avec (255, 0, 0), le rouge de tous les pixels monte au maximum, le vert
+    et le bleu ne changent pas : le dessin vire au rouge en gardant ses
+    ombres et ses reflets. « RGB » et pas « RGBA » : la transparence n'est
+    pas touchée, le fond autour du monstre reste invisible.
+    copy() : on ne modifie pas l'image d'origine, partagée par toute
+    l'animation."""
+    copie = image.copy()
+    copie.fill(couleur, special_flags=pygame.BLEND_RGB_MAX)
+    return copie
 
 
 def ligne_libre(depart, arrivee, libres, pas=TAILLE_CASE / 3):

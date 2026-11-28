@@ -34,10 +34,9 @@ class Item(Entite):
     def mettre_a_jour(self, dt):
         """Vieillit, et animation en boucle (la potion « pulse »)."""
         self.age += dt
-        self.temps_image += dt
-        if self.temps_image >= DUREE_IMAGE_ANIMATION:
-            self.temps_image -= DUREE_IMAGE_ANIMATION
-            self.image_courante = (self.image_courante + 1) % len(self.images)
+        if self.image_suivante(dt, DUREE_IMAGE_ANIMATION):
+            # % (modulo) : après la dernière image, on revient à la première.
+            self.image_courante %= len(self.images)
 
     def est_expire(self):
         """Vrai quand l'objet est resté trop longtemps au sol : il disparaît."""

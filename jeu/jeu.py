@@ -67,12 +67,14 @@ class Jeu:
         self.temps = 0.0                    # durée de la partie, en secondes
         self.etage_suivant()
 
-    def etage_suivant(self):
+    def etage_suivant(self, arrivee=None):
         """Crée l'étage suivant. Le joueur y arrive à l'endroit exact de
         l'escalier qu'il vient de prendre : les étages sont « empilés ».
+        arrivee : son sens de marche quand il a pris l'escalier ; il sort
+        alors d'une porte en marchant dans ce sens (l'étage s'en occupe).
         Après le dernier étage, la partie se termine."""
         if self.etage is None:              # tout premier étage
-            numero, depart = 1, None        # None = départ au centre
+            numero, depart, arrivee = 1, None, None   # None = départ au centre, sans porte
         elif self.etage.est_dernier():      # sortie verte : victoire
             self.etat = "victoire"          # le jeu se fige, l'écran de fin s'affiche
             return
@@ -81,13 +83,15 @@ class Jeu:
             depart = self.etage.escalier
 
         self.etage = Etage(numero, self.rng, self.images,
-                           self.largeur_grille, self.hauteur_grille, depart)
+                           self.largeur_grille, self.hauteur_grille, depart, arrivee)
         # Le joueur est créé une seule fois par partie : il garde ses PV et
         # son XP d'un étage à l'autre. Aux étages suivants, on le déplace.
         if self.joueur is None:
             self.joueur = Joueur(centre_case(self.etage.depart), self.images)
         else:
             self.joueur.hitbox.center = centre_case(self.etage.depart)
+            self.etage.commencer_apparition(self.joueur)   # rien au 1er étage (pas de porte)
+        self.etage.joueur = self.joueur     # l'étage connaît le joueur (voir Etage.atk_en_un_point)
         self.carte = {}                     # carte des distances au joueur
         self.minuterie_carte = 0.0          # 0 : à calculer dès la 1re image
         pygame.display.set_caption(
@@ -109,13 +113,23 @@ class Jeu:
                         self.nouvelle_partie()
                 # A (épée) et S (couteaux) ne sont plus lus ici : on peut les
                 # garder enfoncées pour attaquer en continu (Joueur.lire_attaques).
-                elif evenement.key == pygame.K_r:   # outil de test : descendre sans marcher
-                    self.etage_suivant()
+                elif evenement.key == pygame.K_r and not self.etage.animation:
+                    # Outil de test : descendre sans marcher ni disparaître. Il sort
+                    # quand même d'une porte, dans le sens où il regarde.
+                    self.etage_suivant(self.joueur.sens)
 
     def mettre_a_jour(self, dt):
         if self.etat != "jeu":
             return                          # écran de fin : plus rien ne bouge
         self.temps += dt
+        # Pendant la disparition dans l'escalier ou l'apparition par la porte,
+        # seule l'animation avance : monstres, projectiles et objets sont figés,
+        # le joueur ne peut ni bouger ni être touché. Quand il a fini de
+        # disparaître, on passe à l'étage suivant.
+        if self.etage.animation:
+            if self.etage.avancer_animation(dt) == "disparition":
+                self.etage_suivant(self.etage.sens_entree)
+            return
         # Le joueur ne traverse pas les monstres…
         self.joueur.mettre_a_jour(dt, self.etage, [m.hitbox for m in self.etage.monstres])
         # Son épée frappe ; les monstres tombés à 0 PV laissent leur loot
@@ -155,9 +169,10 @@ class Jeu:
 
         self.deplacer_projectiles(dt)
 
-        # Le joueur a atteint l'escalier : on descend.
+        # Le joueur pose le pied sur la 1re marche : il disparaît dans
+        # l'escalier (l'étage joue l'animation, puis on change d'étage, plus haut).
         if self.etage.touche_escalier(self.joueur.hitbox):
-            self.etage_suivant()
+            self.etage.commencer_disparition(self.joueur)
 
     def ramasser_items(self, dt):
         """Anime les objets au sol ; ceux que le joueur touche font leur
@@ -179,6 +194,16 @@ class Jeu:
         joueur ; ceux du joueur (couteaux) ne touchent que les monstres.
         Les projectiles finis (cible touchée, mur, portée atteinte) sont
         retirés, comme les objets ramassés."""
+        # Les attaques liées à leur lanceur (colonnes et sceaux des mages, os des
+        # squelettes, regard du basilic : lie_a_la_source) disparaissent avec
+        # lui : un mage tué n'attaque plus. Les projectiles déjà lancés
+        # (boules, flèches…) continuent leur route. Les monstres morts ont été
+        # retirés juste avant (voir mettre_a_jour) : « source pas dans la liste
+        # des monstres » veut dire « lanceur mort ».
+        self.etage.projectiles = [p for p in self.etage.projectiles
+                                  if not (getattr(p, "lie_a_la_source", False)
+                                          and p.source is not None
+                                          and p.source not in self.etage.monstres)]
         for projectile in self.etage.projectiles:
             if projectile.source is self.joueur:
                 cibles = self.etage.monstres
@@ -215,10 +240,18 @@ class Jeu:
         # plus bas à l'écran est dessiné en dernier, donc devant. Ça donne
         # l'impression de profondeur quand un slime passe devant le joueur.
         # Les projectiles sont triés avec eux : leur hitbox est aussi au sol.
-        entites = (self.etage.depouilles + self.etage.monstres + [self.joueur]
+        # Pendant une animation d'escalier, ce n'est pas le joueur qu'on dessine
+        # mais l'animation (par-dessus tout, plus bas).
+        joueur = [self.joueur] if self.etage.joueur_visible() else []
+        entites = (self.etage.depouilles + self.etage.monstres + joueur
                    + self.etage.projectiles)
-        for entite in sorted(entites, key=lambda e: e.hitbox.bottom):
+        # Une entité peut imposer sa place avec ordre_dessin (le sceau du
+        # basilic : au sol sous tout le monde, puis son pilier devant tout le
+        # monde). getattr(e, "ordre_dessin", défaut) lit cet attribut s'il
+        # existe, sinon prend le bas de la hitbox comme avant.
+        for entite in sorted(entites, key=lambda e: getattr(e, "ordre_dessin", e.hitbox.bottom)):
             entite.dessiner(self.ecran)
+        self.etage.dessiner_animation(self.ecran)
         dessiner_interface(self.ecran, self.police, self.joueur, self.images["icone_couteau"])
         if self.etat == "victoire":
             dessiner_victoire(self.ecran, self.polices_fin, self.joueur, self.temps, self.graine)
