@@ -58,6 +58,25 @@ XP_PAR_DEGAT = 50             # 0 XP : +0 ; 50 : +1 ; 100 : +2 ; 150 : +3 ; 200 
 # de la défense (retirée de chaque coup reçu) : 0, 2, puis 4 en or.
 DEFENSE_PAR_ARMURE = 2
 
+# --- Esquive : appuyer deux fois rapidement sur une flèche (voir Joueur.lire_double_appui) ---
+# En combat (au moins un monstre le poursuit) : pas chassé dans les 4 directions,
+# sans se retourner (il reste de profil, du côté où il regardait).
+# Hors combat : pas d'esquive (voir la course, plus bas).
+DELAI_DOUBLE_APPUI = 0.25     # s : temps maximal entre les deux appuis sur la même flèche
+DUREE_IMAGE_ESQUIVE = 0.05    # s par image : 6 images = 0,3 s
+DISTANCE_ESQUIVE = 90         # px parcourus pendant une esquive (en combat)
+# Part de la distance parcourue à chaque image : forte d'un coup (poussée),
+# puis elle retombe (freinage). Mêmes valeurs que pour fabriquer les planches.
+VITESSES_ESQUIVE = (0.7, 1.0, 0.85, 0.6, 0.3, 0.1)
+RECHARGE_ESQUIVE = 0.0        # s d'attente après une esquive (0 : à volonté)
+MEMOIRE_DOUBLE_APPUI = 0.3    # s : un double appui fait pendant une esquive (ou une attaque) est gardé
+                              # aussi longtemps, et l'esquive suivante part dès que possible
+ESQUIVE_INVINCIBLE = False    # True : aucun dégât pendant une esquive
+
+# --- Course : hors combat, après DELAI_COURSE s de marche sans s'arrêter, il va plus vite ---
+DELAI_COURSE = 1.0            # s de marche continue avant de courir
+FACTEUR_COURSE = 1.5          # vitesse (et rythme de l'animation de marche) multipliés par ce facteur
+
 # --- Loot (page 2 du document de Clément) ---
 # Ce que laisse un monstre dépend du produit C × T (classe × type) :
 #   XP = XP_PAR_CT × C × T, donnée directement au joueur ;
@@ -406,7 +425,7 @@ SEQUENCES_SCEAU_MAGE = {1: SEQUENCE_SCEAU_BASILIC, 3: SEQUENCE_SCEAU_MAGE3}   # 
 MOMENTS_SCEAU_MAGE = {1: 1.65, 3: 0.75}   # s : début de l'image 10 (le pilier sort vraiment)
 DEGATS_SCEAU_MAGE = {1: 10, 3: 15}
 REPETITIONS_SCEAU_MAGE = {1: 2, 3: 3}     # nombre total de colonnes
-PAUSES_SCEAU_MAGE = {1: 2, 3: 1}          # s entre deux colonnes
+# Intervalle entre les LANCEMENTS de deux colonnes : voir INTERVALLE_COLONNES (commun à tous).
 # Le mage reste bloqué (sur place, sans attaquer) tant que ses colonnes ne sont pas finies,
 # puis son rythme s'applique : voir Monstre.poser_zone.
 PORTEE_SCEAU_MAGE = 2000                  # px : « illimitée » (il faut quand même voir le joueur)
@@ -423,20 +442,28 @@ DUREES_SOUTIEN_MAGE = (0.15, 0.12, 0.16, 0.06, 0.10, 0.08, 0.08, 0.08,
 IMAGE_EFFET_SOUTIEN_MAGE = 13
 RAYONS_SOUTIEN_MAGE = (112, 48)           # px du dessin (× échelle du mage) : ellipse du sceau (×2 : 56, 24)
 SOIN_SOUTIEN_MAGE = 0.5                   # moitié des PV max
-BONUS_SOUTIEN_MAGE = {1: 0, 3: 2}         # dégâts propres en plus
+BONUS_SOUTIEN_MAGE = {1: 0, 3: 2}         # dégâts propres en plus, à chaque sceau de soutien reçu
+BONUS_MAX_SOUTIEN_MAGE = 5                # bonus total maximal d'un monstre (plusieurs mages : vite injouable sinon)
 DECALAGE_BAS_SOUTIEN_MAGE = 46            # 124 - (38 + 40) : px du dessin sous l'image de marche
 IMAGES_LANCER_MAGE = 8
 
+# --- Attaques en colonnes (Etage.atk_en_un_point : sceaux des mages, colonne du dragon) ---
+INTERVALLE_COLONNES = 0.7    # s entre les LANCEMENTS de deux colonnes d'une même attaque (elles se chevauchent)
+
 # --- Dragon (classe 4) : seul monstre du dernier étage ---
 STATS_DRAGON = {               # type: (PV, défense, dégâts propres, vitesse, rythme)
-    1: (50, 10, 0, 0.6, 2),
+    1: (50, 7, 0, 0.6, 2),     # phase 1
+    2: (50, 8, 0, 0.6, 2),     # phase 2 (« Dragon2 ») : il ne naît jamais ainsi, il le devient
 }
 DEGATS_ONDE_DRAGON = 15           # battement d'ailes
 DEGATS_COMBUSTION_DRAGON = 15
 DEGATS_TIR_DRAGON = 15            # boule de feu
 DEGATS_TRAINEE_DRAGON = 15        # traînée de flammes
-HITBOX_DRAGON = (40, 14)      # px du pack : base du corps (image 70 × 73)
-ECHELLES_DRAGON = {1: 2}
+# Hitbox du dragon = tout son dessin (29/11) : 68 px de large (le plus large des 6
+# images de marche) sur 66 de haut (du sommet de la tête aux pattes de l'image 0).
+# Avant : (40, 14), la base du corps seulement, comme les autres monstres.
+HITBOX_DRAGON = (68, 66)      # px du pack (image 70 × 73) ; × échelle 2 = 136 × 132 px à l'écran
+ECHELLES_DRAGON = {1: 2, 2: 2.5}   # phase 2 plus grande (29/11)
 AGRO_DRAGON = 1000   # px de chemin : distance à laquelle il détecte le joueur
 PORTEE_TIR_DRAGON = 450   # px : distance parcourue par son projectile
 TAILLES_TIR_DRAGON = {1: 4}   # type: taille du projectile (1 = naturelle)
@@ -458,17 +485,89 @@ DUREES_MORT_DRAGON = (0.14, 0.14, 0.14, 0.07, 0.08, 0.10, 0.11, 0.11, 0.11, 0.11
 # Attaques au contact du dragon : la portée est propre à chaque attaque.
 # Combustion (Contact/Dragon_AtkContact.png) : flammes autour du corps.
 IMAGE_COUP_COMBUSTION_DRAGON = 2    # image où le coup porte (2 = flammes au plus haut)
-PORTEE_COMBUSTION_DRAGON = 60      # px : ses flammes (30 px × échelle 2) débordent de son corps
+PORTEE_COMBUSTION_DRAGON = 40      # px depuis le bord de sa hitbox (60 avant la grande hitbox du 29/11)
 POIDS_COMBUSTION_DRAGON = 0.4      # 40 % de ses attaques au contact
 # Onde de choc (Contact/Dragon_AtkContact_ailes_v2.png) : battement d'ailes.
 IMAGE_COUP_ONDE_DRAGON = 2         # image où le coup porte (2 = ailes rabattues, l'onde part)
-PORTEE_ONDE_DRAGON = 90           # px (160 au premier essai : trop)
+PORTEE_ONDE_DRAGON = 60           # px depuis le bord de sa hitbox (90 avant la grande hitbox du 29/11)
 POIDS_ONDE_DRAGON = 0.6            # 60 % de ses attaques au contact
+
+# --- Dragon, phase 2 (Dragon2/ : couleurs « Sang ») ---
+# Passage en phase 2 : quand ses PV tombent à SEUIL_PHASE2_DRAGON de ses PV
+# max (0.5 = 25 PV sur 50), il joue sa transition (Dragon1/Dragon_Transition.png :
+# un pilier de magma le cache, il en ressort en Dragon2). En phase 1, ses PV ne
+# descendent pas sous ce seuil : un gros coup ne peut pas sauter la phase 2.
+SEUIL_PHASE2_DRAGON = 0.5
+SOIN_PHASE2_DRAGON = 0       # part des PV max rendue en devenant Dragon2 (1 = barre pleine)
+IMAGES_TRANSITION_DRAGON = 18          # 18 images de 126 × 174
+DUREES_TRANSITION_DRAGON = (0.10, 0.10, 0.10, 0.10, 0.15, 0.15, 0.15, 0.15,
+                            0.06, 0.07, 0.08, 0.12, 0.12, 0.10, 0.10, 0.10, 0.15, 0.20)   # 2,10 s
+DECALAGE_BAS_TRANSITION_DRAGON = 12    # px du dessin : la flaque déborde sous ses pattes
+# Grand battement d'ailes (Dragon2/Contact/Dragon2_AtkContact2.png, 4 × 190 × 91)
+DEGATS_ONDE_DRAGON2 = 16
+PORTEE_ONDE_DRAGON2 = 60          # px depuis le bord de sa hitbox (120 avant)
+IMAGE_COUP_ONDE_DRAGON2 = 2
+POIDS_ONDE_DRAGON2 = 0.6               # 60 % de ses attaques au contact
+# Explosion de feu (Dragon2/Contact/Dragon2_AtkContact.png, 9 × 160 × 103)
+DEGATS_EXPLOSION_DRAGON2 = 18
+PORTEE_EXPLOSION_DRAGON2 = 40     # px depuis le bord de sa hitbox (60 avant)
+IMAGES_EXPLOSION_DRAGON2 = 9
+IMAGE_COUP_EXPLOSION_DRAGON2 = 5       # la boule au maximum (0,44 s)
+DUREES_EXPLOSION_DRAGON2 = (0.08, 0.08, 0.10, 0.14, 0.04, 0.08, 0.10, 0.15, 0.17)   # 0,94 s
+POIDS_EXPLOSION_DRAGON2 = 0.4          # 40 % de ses attaques au contact
+# Colonne de feu (Dragon2/Distance/ColonneDeMagma/Dragon_Colonne.png, 17 × 48 × 112),
+# lancée comme le sceau des mages (Etage.atk_en_un_point) : 1 s de magma, puis
+# la colonne. Le coup porte au début de l'image 10 : 1,13 s.
+IMAGES_COLONNE_DRAGON2 = 17
+SEQUENCE_COLONNE_DRAGON2 = (tuple((i, 0.08) for i in range(0, 4))      # fissures, le magma s'étale
+                            + tuple((i, 0.17) for i in range(4, 8))    # bouillonnement
+                            + ((8, 0.06),)                             # éruption
+                            + tuple((i, 0.07) for i in range(9, 15))   # colonne
+                            + ((15, 0.14), (16, 0.14)))                # refroidissement : 1,76 s
+MOMENT_COLONNE_DRAGON2 = 1.13
+IMAGES_DESSUS_COLONNE_DRAGON2 = tuple(range(9, 15))   # la colonne passe devant tout le monde
+RAYONS_COLONNE_DRAGON2 = (40, 18)       # px à l'écran (ellipse 20 × 9 du dessin, × 2) : 80 × 36
+CENTRE_COLONNE_DRAGON2 = (24, 100)      # px du dessin : centre de la flaque
+DEGATS_COLONNE_DRAGON2 = 16
+REPETITIONS_COLONNE_DRAGON2 = 3         # trois colonnes à la suite (intervalle : INTERVALLE_COLONNES)
+PORTEE_COLONNE_DRAGON2 = 2000           # px : « illimitée » (il faut quand même voir le joueur)
+POIDS_COLONNE_DRAGON2 = 0.7             # 70 % de ses attaques à distance
+# Grande traînée de flammes (Dragon2/Distance/Trainée…/sprAtkDragon2Trainee…) :
+# 16 sprites (tête + 15 de rémanence) : elle met plus longtemps à s'éteindre.
+DEGATS_TRAINEE_DRAGON2 = 18
+SPRITES_TRAINEE_DRAGON2 = 16
+POIDS_TRAINEE_DRAGON2 = 0.3             # 30 % de ses attaques à distance
 
 # --- Types de cases (ce que contient grille[ligne][colonne]) ---
 MUR = 0
 SOL = 1
 ESCALIER = 2
+LAVE = 3        # salle du dragon : on ne marche pas dessus, mais les tirs passent
+
+# --- Salle du dragon (dernier étage, voir jeu/niveau/arene.py) : toujours la même ---
+# Distances en PIXELS, converties en cases (15 px) par arene.py.
+# Coins en escalier : rectangles (x, y, largeur, hauteur) de roche mesurés depuis
+# le coin haut-gauche de la zone jouable, recopiés dans les 4 coins par symétrie.
+COINS_ARENE = ((0, 0, 195, 180), (195, 0, 105, 105), (0, 180, 105, 105))
+# Flaque de lave en losange à gradins : largeur de chaque ligne, de haut en bas
+# (ligne du milieu sur l'escalier), et hauteur d'une ligne.
+LIGNES_LAVE_ARENE = (90, 180, 270, 180, 90)
+HAUTEUR_LIGNE_LAVE = 45
+ECART_DRAGON_LAVE = 172       # px entre le haut de la lave et le centre de la hitbox du dragon
+                              # (≈ 100 px entre ses pattes et la lave, avec sa grande hitbox)
+DUREE_IMAGE_LAVE = 0.4        # s par image de l'animation de la lave (sprLava : 3 images)
+COULEUR_FOND_LAVE = (195, 60, 64)   # entre les blocs de lave : le rouge vif des fissures
+# Évaporation, quand le dragon est vaincu (et son explosion finie) : les cases de
+# lave refroidissent puis disparaissent, du bord vers le centre, avec de la vapeur.
+DUREE_EVAPORATION = 2.0       # s du début à la disparition de la dernière case
+FONDU_CASE_LAVE = 0.6         # s pour qu'une case refroidisse (1re moitié) puis s'efface (2e)
+COULEUR_LAVE_REFROIDIE = (70, 55, 65)   # teinte multipliée à la lave refroidie (assombrie)
+PROBA_VAPEUR = 0.35           # chance qu'une case lâche une bouffée de vapeur en refroidissant
+DUREE_VAPEUR = 1.4            # s de vie d'une bouffée
+MONTEE_VAPEUR = 34            # px dont elle monte pendant sa vie
+RAYONS_VAPEUR = (3, 10)       # rayon (px du dessin, × 2 à l'écran) au début et à la fin
+COULEUR_VAPEUR = (20, 16, 18)        # fumée noire (comme celle de la colonne de magma)
+OPACITE_VAPEUR = 200          # au début (0 à 255) ; elle s'efface jusqu'à 0
 
 # --- Partie ---
 NB_ETAGES = 6                 # 5 étages de monstres + le 6e, avec seulement le dragon ;

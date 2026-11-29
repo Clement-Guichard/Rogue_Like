@@ -15,13 +15,17 @@ from config import (ECHELLE, ECHELLE_JOUEUR, ECHELLE_ITEMS, ECHELLE_PROJECTILES,
                     ECHELLE_COUTEAUX, ECHELLE_ICONE_COUTEAU, IMAGES_TOURBILLON_MINOTAURE,
                     IMAGES_SCEAU_BASILIC, IMAGES_ESCALIER, IMAGES_CONTACT_MAGE,
                     IMAGES_SCEAU_MAGE, IMAGES_LANCER_MAGE, IMAGES_OS_SQUELETTE, IMAGES_SOUTIEN_MAGE,
-                    IMAGES_REGARD_BASILIC, IMAGES_CHARGE_FANTOME)
+                    IMAGES_REGARD_BASILIC, IMAGES_CHARGE_FANTOME, IMAGES_TRANSITION_DRAGON,
+                    IMAGES_EXPLOSION_DRAGON2, IMAGES_COLONNE_DRAGON2)
 
 # Dossier du pack, trouvé à partir de l'emplacement de CE fichier : le jeu
 # marche donc quel que soit le dossier depuis lequel on lance python.
 RACINE = Path(__file__).resolve().parent.parent
 DOSSIER_ASSETS = RACINE / "DebtsInTheDepthsAssets"   # décor
 DOSSIER_MONSTRES = RACINE / "Sprites" / "Monstres"   # un sous-dossier par espèce
+# Le dragon : un sous-dossier par phase (Dragon1/, Dragon2/), chargés un par un
+# (leurs planches n'ont pas le même nombre d'images d'une phase à l'autre).
+DOSSIER_DRAGON = DOSSIER_MONSTRES / "Dragon"
 DOSSIER_JOUEUR = RACINE / "Sprites" / "Perssonage jouable"
 # Les armures du chevalier : un dossier par armure, mêmes noms de fichiers
 # suivis d'un suffixe (MarcheDroite.png, MarcheDroite_Or.png…), et le
@@ -134,7 +138,7 @@ def charger_monstre_par_type(dossier, prefixe, largeur_image):
             for t in range(1, max(trouves) + 1)]
 
 
-def charger_projectiles(nom, dossier, prefixe, largeur_image, suffixe=""):
+def charger_projectiles(nom, dossier, prefixe, largeur_image=None, suffixe="", nombre_images=None):
     """Tous les projectiles d'une espèce : fichiers <prefixe><type><suffixe>.png
     et leurs images de rémanence <prefixe><type><suffixe>_<k>.png (k = 2, 3…),
     agrandis ECHELLE_PROJECTILES fois. Les dessins regardent vers la droite ;
@@ -147,11 +151,14 @@ def charger_projectiles(nom, dossier, prefixe, largeur_image, suffixe=""):
     (Minotaure3_AtkDistance_1.png -> "minotaure3"). Le numéro de type est
     facultatif ; vide, il vaut 1 : sprFirebolt.png -> "dragon1",
     sprAtkDragonTrainee_4.png -> "dragon_trainee1_4".
+    On donne soit la largeur d'une image, soit leur nombre (nombre_images,
+    comme pour charger_planche) : la traînée du dragon n'a pas la même
+    largeur en phase 1 (54 px) et en phase 2 (82 px), mais toujours 4 images.
     """
     planches = {}
     for (type_, k), chemin in chercher(dossier, rf"{prefixe}(\d*){suffixe}(?:_(\d+))?\.png"):
         cle = f"{nom}{type_ or '1'}" + (f"_{k}" if k and k != "1" else "")
-        planches[cle] = charger_planche(chemin, largeur_image, ECHELLE_PROJECTILES)
+        planches[cle] = charger_planche(chemin, largeur_image, ECHELLE_PROJECTILES, nombre_images)
     return planches
 
 
@@ -205,6 +212,18 @@ def charger_joueur(dossier, suffixe):
         return charger_planche(DOSSIER_JOUEUR / dossier / f"{nom}{suffixe}.png",
                                echelle=ECHELLE_JOUEUR, nombre_images=nombre)
 
+    # Esquives (sous-dossier Esquive/, 6 images chacune, voir Joueur.commencer_esquive) :
+    # "esquive_<vue>_<mouvement>". Vue de profil : arriere, avant, haut, bas ;
+    # de dos et de face : avant, arriere. Profil gauche = miroir du profil droit
+    # (le miroir d'un recul vers la gauche est un recul vers la droite : toujours un recul).
+    esquives = {f"esquive_droite_{m}": planche(f"Esquive/Esquive{m.capitalize()}_Droite", 6)
+                for m in ("arriere", "avant", "haut", "bas")}
+    esquives.update({f"esquive_gauche_{m}": miroir(esquives[f"esquive_droite_{m}"])
+                     for m in ("arriere", "avant", "haut", "bas")})
+    for vue in ("dos", "face"):
+        for m in ("avant", "arriere"):
+            esquives[f"esquive_{vue}_{m}"] = planche(f"Esquive/Esquive{m.capitalize()}_{vue.capitalize()}", 6)
+
     attaque = planche("AtaqueDroite", 4)            # 4 × 92 × 79
     lancer = planche("LancerCouteau", 2)            # 2 × 92 × 71 : élan, puis bras tendu
     protection = planche("Protégé", 1)              # 1 × 64 × 71 : à genou derrière le bouclier
@@ -216,6 +235,7 @@ def charger_joueur(dossier, suffixe):
         "attaque_droite": attaque, "attaque_gauche": miroir(attaque),
         "lancer_droite": lancer, "lancer_gauche": miroir(lancer),
         "protection_droite": protection, "protection_gauche": miroir(protection),
+        **esquives,                                 # ** : ajoute toutes les esquives au dictionnaire
     }
 
 
@@ -245,6 +265,8 @@ def charger_images():
     return {
         "mur": charger_planche("Environment/sprRock.png", 20),     # 3 variantes
         "or": charger_planche("Environment/sprGoldVein.png", 20),  # 3 incrustations, à poser sur un mur
+        # Lave de la salle du dragon : 3 images d'animation (comme sprLava.gif), 20 px -> 40 px.
+        "lave": charger_planche("Environment/sprLava.png", nombre_images=3),
         # Petits décors : 7 éléments de marécage (herbes, champignons) + 6 restes.
         # L'addition de deux listes donne une seule liste de 13 images.
         "decors": (charger_planche("Environment/sprPropsSwamp.png", 15)
@@ -289,7 +311,9 @@ def charger_images():
         "squelette": charger_monstre("Squelettes", "(?:spr)?Skeleton", 19),
         "minotaure": charger_monstre("Minotaure", "sprMinotaur", 31),
         "mage": charger_monstre_par_type("Mage", "sprMage", 34),   # types 1 et 3 : [1, None, 3]
-        "dragon": [charger_planche(DOSSIER_MONSTRES / "Dragon" / "sprDragon.png", 70, 1)],
+        # Dragon : phase 1 (type 1) puis phase 2 (type 2, couleurs « Sang »), 6 images de 70 px.
+        "dragon": [charger_planche(DOSSIER_DRAGON / "Dragon1" / "sprDragon.png", echelle=1, nombre_images=6),
+                   charger_planche(DOSSIER_DRAGON / "Dragon2" / "sprDragon2.png", echelle=1, nombre_images=6)],
         # Animations d'attaque au contact (clés utilisées par AttaqueContact.animation).
         # Les espèces qui n'en ont pas encore jouent leur animation classique.
         "contacts": {
@@ -299,9 +323,20 @@ def charger_images():
             # Tourbillon du minotaure 3 (38 images de 49 px) -> "minotaure_tourbillon3"
             **charger_animations("minotaure_tourbillon", "Minotaure", "Minotaure", "_AtkTourbillon",
                                  IMAGES_TOURBILLON_MINOTAURE),
-            # Dragon : combustion (5 images de 112 px) et onde de choc (4 images de 150 px)
-            **charger_animations("dragon", "Dragon", "Dragon", "_AtkContact", 5),
-            **charger_animations("dragon_onde", "Dragon", "Dragon", "_AtkContact_ailes", 4),
+            # Dragon. Phase 1 : combustion (5 × 112 px) -> "dragon1" ; battement
+            # d'ailes (4 × 150 px) -> "dragon_onde1" ; transition vers la phase 2
+            # (18 × 126 px) -> "dragon_transition1". Phase 2 : explosion de feu
+            # (9 × 160 px) -> "dragon2" ; grand battement d'ailes (4 × 190 px) -> "dragon_onde2".
+            "dragon1": charger_planche(DOSSIER_DRAGON / "Dragon1" / "Contact" / "Dragon_AtkContact.png",
+                                       echelle=1, nombre_images=5),
+            "dragon_onde1": charger_planche(DOSSIER_DRAGON / "Dragon1" / "Contact" / "Dragon_AtkContact2.png",
+                                            echelle=1, nombre_images=4),
+            "dragon_transition1": charger_planche(DOSSIER_DRAGON / "Dragon1" / "Dragon_Transition.png",
+                                                  echelle=1, nombre_images=IMAGES_TRANSITION_DRAGON),
+            "dragon2": charger_planche(DOSSIER_DRAGON / "Dragon2" / "Contact" / "Dragon2_AtkContact.png",
+                                       echelle=1, nombre_images=IMAGES_EXPLOSION_DRAGON2),
+            "dragon_onde2": charger_planche(DOSSIER_DRAGON / "Dragon2" / "Contact" / "Dragon2_AtkContact2.png",
+                                            echelle=1, nombre_images=4),
             # Mage : frappe du bâton + onde ("mage3"), et l'animation de lancer
             # d'un sceau ("mage_lancer1", "mage_lancer3"), sans coup.
             **charger_animations("mage", "Mage", "Mage", "_AtkContact", IMAGES_CONTACT_MAGE),
@@ -319,6 +354,10 @@ def charger_images():
             **charger_animations("basilic_cone", "Basilisk", "Basilisk", "_Regard", IMAGES_REGARD_BASILIC),
             # Sceaux d'attaque des mages -> "mage_sceau_feu1", "mage_sceau_feu3".
             **charger_animations("mage_sceau_feu", "Mage", "Mage", "_SceauFeu", IMAGES_SCEAU_MAGE),
+            # Colonne de feu du dragon en phase 2 (17 images de 48 × 112) -> "dragon_colonne2".
+            "dragon_colonne2": charger_planche(DOSSIER_DRAGON / "Dragon2" / "Distance" / "ColonneDeMagma"
+                                               / "Dragon_Colonne.png",
+                                               echelle=1, nombre_images=IMAGES_COLONNE_DRAGON2),
             # Os qui jaillissent autour des squelettes 3 et 4, deux couches ->
             # "squelette_os_derriere3", "squelette_os_devant3"…
             **charger_animations("squelette_os_derriere", "Squelettes", "Squelette", "_AtkOs_derriere",
@@ -335,7 +374,9 @@ def charger_images():
             **charger_animations("fantome", "Fantomes", "Gost", "_mort", 9),
             **charger_animations("squelette", "Squelettes", "Squelette", "_mort", 10),
             **charger_animations("minotaure", "Minotaure", "Minotaure", "_mort", 10),
-            **charger_animations("dragon", "Dragon", "Dragon", "_mort", 12),
+            # Le dragon ne peut mourir qu'en phase 2 : sa mort est celle du type 2.
+            "dragon2": charger_planche(DOSSIER_DRAGON / "Dragon2" / "Dragon_mort.png",
+                                       echelle=1, nombre_images=12),
         },
         # Projectiles des attaques à distance, un par type de monstre. Le
         # nombre d'images de chaque planche vient des GIF du pack :
@@ -359,14 +400,19 @@ def charger_images():
             **charger_projectiles("minotaure_onde_haut", "Minotaure", "Minotaure3_OndeHaut", 40),
             **charger_projectiles("minotaure_onde_bas", "Minotaure", "Minotaure3_OndeBas", 40),
             **charger_projectiles("dragon", "Dragon", "sprFirebolt", 15),             # 4 images
-            # Traînée de flammes du dragon : 10 fichiers de 4 images de 16 px.
-            # Traînée de flammes du dragon : 2 jeux de 10 sprites (tête + rémanence),
-            # 4 images chacun : à l'horizontale (54 × 22) et en diagonale montante
-            # « / » (47 × 16). La diagonale descendante est la même, tournée par
-            # le code (voir AttaqueDistance.preparer_images) : le dossier
-            # TrainéeDiagonaleBas n'est plus lu.
-            **charger_projectiles("dragon_trainee", "Dragon", "sprAtkDragonTrainee", 54),
-            **charger_projectiles("dragon_trainee_diag", "Dragon", "sprAtkDragonTraineeDiagHaut", 47),
+            # Traînée de flammes du dragon, 4 images par fichier, à l'horizontale
+            # et en diagonale montante « / » (la descendante est la même, tournée
+            # par le code : voir AttaqueDistance.preparer_images ; les dossiers
+            # TrainéeDiagonaleBas ne sont pas lus).
+            #   phase 1 : sprAtkDragonTrainee[_2.._10] (54 × 22) -> "dragon_trainee1", "_2"…
+            #             sprAtkDragonTraineeDiagHaut[_k] (47 × 16) -> "dragon_trainee_diag1"…
+            #   phase 2 : sprAtkDragon2Trainee[_2.._16] (82 × 50) -> "dragon_trainee2", "_2"…
+            #             sprAtkDragon2TraineeDiagHaut[_k] (83 × 16) -> "dragon_trainee_diag2"…
+            # Le numéro de phase est placé avant « Trainee » : il sert de numéro de type.
+            **charger_projectiles("dragon_trainee", "Dragon", "sprAtkDragon", suffixe="Trainee",
+                                  nombre_images=4),
+            **charger_projectiles("dragon_trainee_diag", "Dragon", "sprAtkDragon", suffixe="TraineeDiagHaut",
+                                  nombre_images=4),
             # Couteau lancé par le joueur : 4 images, pointe vers la droite
             # (24 × 11 depuis la version détaillée du 27/11). On donne le
             # NOMBRE d'images : la largeur s'en déduit, même si on le redessine.

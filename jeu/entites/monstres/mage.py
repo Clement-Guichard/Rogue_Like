@@ -20,7 +20,7 @@ contact (attaquer essaie toujours le contact en premier)."""
 from config import (STATS_MAGE, HITBOX_MAGE, ECHELLES_MAGE, AGRO_MAGE,
                     DEGATS_CONTACT_MAGE, PORTEE_CONTACT_MAGE, IMAGE_COUP_MAGE, DUREES_CONTACT_MAGE,
                     DECALAGE_BAS_CONTACT_MAGE, SEQUENCES_SCEAU_MAGE, MOMENTS_SCEAU_MAGE,
-                    DEGATS_SCEAU_MAGE, REPETITIONS_SCEAU_MAGE, PAUSES_SCEAU_MAGE,
+                    DEGATS_SCEAU_MAGE, REPETITIONS_SCEAU_MAGE,
                     PORTEE_SCEAU_MAGE, DUREES_LANCER_MAGE, PROBA_SOUTIEN_MAGE,
                     DUREES_SOUTIEN_MAGE, IMAGE_EFFET_SOUTIEN_MAGE, RAYONS_SOUTIEN_MAGE,
                     SOIN_SOUTIEN_MAGE, BONUS_SOUTIEN_MAGE, DECALAGE_BAS_SOUTIEN_MAGE,
@@ -32,7 +32,8 @@ from jeu.entites.monstres.monstre import Monstre
 def sceau_mage(t):
     """Sceau d'attaque du mage de type t. Même dessin et même cercle que le
     sceau écarlate (centre, rayons, pilier devant tout le monde) ; durées,
-    dégâts, nombre de colonnes et pause propres à chaque type.
+    dégâts et nombre de colonnes propres à chaque type (l'intervalle entre
+    deux colonnes est le même pour tous : il est réglé dans l'étage).
     Une fonction plutôt qu'une compréhension dans la classe : dans le corps
     d'une classe, une compréhension ne voit pas les autres attributs."""
     lancer = AttaqueContact(f"mage_lancer{t}", blesse=False, durees=DUREES_LANCER_MAGE)
@@ -46,7 +47,7 @@ def sceau_mage(t):
                        moment=MOMENTS_SCEAU_MAGE[t], images_dessus=IMAGES_DESSUS_SCEAU_BASILIC,
                        rayons=RAYONS_SCEAU_BASILIC, centre=CENTRE_SCEAU_BASILIC,
                        portee=PORTEE_SCEAU_MAGE, degats=DEGATS_SCEAU_MAGE[t],
-                       repetitions=REPETITIONS_SCEAU_MAGE[t], pause=PAUSES_SCEAU_MAGE[t],
+                       repetitions=REPETITIONS_SCEAU_MAGE[t],
                        lancer=lancer, soutien=soutien, proba_soutien=PROBA_SOUTIEN_MAGE)
 
 

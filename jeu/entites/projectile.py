@@ -189,7 +189,7 @@ def trajectoire_touche(depart, direction, attaque, cible, etage):
         zone.center = zone_murs.center = position
         if zone.colliderect(cible.hitbox):
             return True
-        if etage.murs_autour(zone_murs):
+        if etage.murs_autour(zone_murs, lave=False):     # la lave ne l'arrête pas
             return False
         position += pas
     return False
@@ -320,7 +320,8 @@ class Projectile(Entite):
                 return
         # La zone des murs suit le centre de la hitbox.
         self.zone_murs.center = self.hitbox.center
-        if etage.murs_autour(self.zone_murs) or self.parcouru >= self.portee:
+        # lave=False : il vole au-dessus de la lave (salle du dragon).
+        if etage.murs_autour(self.zone_murs, lave=False) or self.parcouru >= self.portee:
             self.en_vol = False
 
     def dessiner(self, surface):

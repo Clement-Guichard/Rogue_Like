@@ -15,14 +15,20 @@ Pendant ces animations, le joueur n'est pas dessiné et le jeu est figé
 """
 
 import math
+import random
 
 import pygame
 
 from config import (TAILLE_CASE, TAILLE_BLOC, MUR, COULEUR_SOL, TEINTE_SORTIE_FERMEE,
                     PROBA_VEINE_OR, NB_ETAGES, MARGE_MURS, ECHELLE_JOUEUR, HITBOX_JOUEUR,
-                    DUREES_DISPARITION, DUREES_APPARITION)
+                    DUREES_DISPARITION, DUREES_APPARITION, INTERVALLE_COLONNES,
+                    BONUS_MAX_SOUTIEN_MAGE, LAVE, SOL, DUREE_IMAGE_LAVE, COULEUR_FOND_LAVE,
+                    DUREE_EVAPORATION, FONDU_CASE_LAVE, COULEUR_LAVE_REFROIDIE, PROBA_VAPEUR,
+                    DUREE_VAPEUR, MONTEE_VAPEUR, RAYONS_VAPEUR, COULEUR_VAPEUR, OPACITE_VAPEUR)
 from jeu.entites.monstres import Dragon
 from jeu.entites.zone import Colonne
+from jeu.images import agrandir
+from jeu.niveau.arene import generer_arene, sans_lave
 from jeu.niveau.apparitions import tirer_monstre
 from jeu.niveau.generation import generer_etage
 from jeu.niveau.grille import case_du_point, centre_case, entouree_de_sol
@@ -59,7 +65,13 @@ class Etage:
         self.largeur = largeur      # en cases (dépend de l'écran du joueur)
         self.hauteur = hauteur
 
-        donnees = generer_etage(largeur, hauteur, rng, depart, arrivee)
+        # Le dernier étage est toujours la salle du dragon (arene.py) : grande,
+        # avec la lave au centre, et une porte à gauche. Les autres sont tirés
+        # au hasard (generation.py). Les deux renvoient le même dictionnaire.
+        if self.est_dernier():
+            donnees = generer_arene(largeur, hauteur, rng)
+        else:
+            donnees = generer_etage(largeur, hauteur, rng, depart, arrivee)
         self.grille = donnees["grille"]
         self.depart = donnees["depart"]
         self.escalier = donnees["escalier"]
@@ -91,11 +103,9 @@ class Etage:
         self.joueur_parti = False   # vrai quand il a fini de disparaître dans l'escalier
         self.animations_joueur = images["escalier_joueur"]
 
-        # Cases « praticables » : celles dont les 8 voisines sont du sol. Un
-        # monstre centré sur l'une d'elles ne touche pas la roche ; la
-        # recherche de chemin ne passe que par elles (voir Jeu.calculer_carte).
-        self.praticables = {(x, y) for y in range(hauteur) for x in range(largeur)
-                            if entouree_de_sol(self.grille, (x, y), 1)}
+        # Cases praticables (pour marcher) et cases « vues » (pour viser) : voir
+        # calculer_praticables.
+        self.calculer_praticables()
 
         # Le décor ne change jamais pendant l'étage : on le dessine UNE fois
         # dans une image de la taille de l'écran, au lieu de redessiner les
@@ -111,6 +121,8 @@ class Etage:
         # ainsi en temps réel la position de tout le monde (monstres et joueur).
         self.joueur = None
         self.depouilles = []        # animations de mort en cours (voir Depouille)
+        # Lave de la salle du dragon (aucune aux autres étages) : voir preparer_lave.
+        self.preparer_lave(images, donnees.get("cases_lave", ()))
 
     def creer_monstres(self, cases, images, rng):
         """Un monstre par case. C'est l'étage qui décide de ce qui apparaît
@@ -127,8 +139,7 @@ class Etage:
 
     # --- Attaques gérées par l'étage ---
 
-    def atk_en_un_point(self, sprite, degats, moment, hitbox, repetitions=1, pause=0.0,
-                        source=None):
+    def atk_en_un_point(self, sprite, degats, moment, hitbox, repetitions=1, source=None):
         """Attaque en forme de colonne, sous les pieds du joueur.
 
         sprite      : animation à faire apparaître sous lui (SpriteAuSol, voir zone.py) ;
@@ -137,17 +148,25 @@ class Etage:
         hitbox      : (rx, ry) demi-axes en px de l'ellipse dangereuse, centrée sous lui ;
                       il est touché si le centre de SA hitbox y est encore au moment du coup ;
         repetitions : nombre total de colonnes (1 = une seule) ;
-        pause       : secondes entre la fin d'une colonne et l'apparition de la suivante,
-                      qui se pose là où se trouve alors le joueur ;
+                      Elles sont lancées à INTERVALLE_COLONNES s (0,7) d'intervalle,
+                      le même pour tous les monstres ; chacune se pose là où se
+                      trouve alors le joueur (les animations se chevauchent) ;
         source      : le monstre qui attaque (facultatif).
 
         Le monstre appelle cette méthode avec ses propres réglages et délègue
         le reste : la Colonne est rangée avec les projectiles, Jeu la fait
         avancer et la dessine comme eux."""
         if self.joueur is None or repetitions < 1:
-            return
-        self.projectiles.append(Colonne(self, source, sprite, degats, moment, hitbox,
-                                        repetitions, pause))
+            return 0.0
+        # Une Colonne par répétition, toutes créées maintenant : la k-ième
+        # attend k × INTERVALLE_COLONNES secondes avant d'apparaître (k = 0, 1, 2…).
+        for k in range(repetitions):
+            self.projectiles.append(Colonne(self, source, sprite, degats, moment, hitbox,
+                                            delai=k * INTERVALLE_COLONNES))
+        # Durée de toute l'attaque, renvoyée au monstre (il reste bloqué jusque-là) :
+        # la dernière colonne part (repetitions - 1) × l'intervalle après la
+        # première, puis joue toute son animation.
+        return (repetitions - 1) * INTERVALLE_COLONNES + sum(d for _, d in sprite.sequence)
 
     def buff_de_zone(self, zone, soin, degats_bonus):
         """Sort de soutien : renforce les monstres qui sont dans la zone.
@@ -157,7 +176,8 @@ class Etage:
         soin         : part de ses PV max rendue à chacun (0.5 = la moitié),
                        sans dépasser le maximum (voir Personnage.soigner) ;
         degats_bonus : ajouté à ses dégâts propres, pour le reste de sa vie
-                       (ils s'ajoutent aux dégâts de chacune de ses attaques).
+                       (ils s'ajoutent aux dégâts de chacune de ses attaques),
+                       sans dépasser BONUS_MAX_SOUTIEN_MAGE (5) au total.
 
         L'animation est jouée par le monstre qui lance le sort (le mage) ;
         l'étage applique l'effet, car c'est lui qui a la liste des monstres.
@@ -169,20 +189,196 @@ class Etage:
             dy = (monstre.hitbox.centery - cy) / ry
             if dx * dx + dy * dy <= 1:          # dans l'ellipse (comme Colonne.contient)
                 monstre.soigner(round(monstre.pv_max * soin))
-                monstre.degats += degats_bonus
+                # Dégâts propres de départ (3e valeur de sa fiche STATS) + le
+                # bonus maximal : on ne va jamais au-delà, même avec plusieurs
+                # mages qui le renforcent l'un après l'autre.
+                plafond = monstre.STATS[monstre.puissance][2] + BONUS_MAX_SOUTIEN_MAGE
+                monstre.degats = min(monstre.degats + degats_bonus, plafond)
                 touches.append(monstre)
                 monstre.briller_renfort()       # lueur violette : on voit qui est renforcé
         return touches
 
+    # --- Salle du dragon : la lave ---
+
+    def calculer_praticables(self):
+        """Cases « praticables » : celles dont les 8 voisines sont du sol. Un
+        monstre centré sur l'une d'elles ne touche pas la roche ; la
+        recherche de chemin ne passe que par elles (voir Jeu.calculer_carte).
+        La lave compte comme du mur : on ne marche pas dessus (sans_lave).
+
+        `vue` : la même chose, mais la lave compte comme du sol, car elle ne
+        cache rien. Elle sert à savoir si un monstre VOIT le joueur (le dragon
+        qui pose une colonne de feu de l'autre côté de la lave). Sans lave,
+        vue et praticables sont identiques. Recalculées quand la lave s'évapore."""
+        marche = sans_lave(self.grille)
+        self.praticables = {(x, y) for y in range(self.hauteur) for x in range(self.largeur)
+                            if entouree_de_sol(marche, (x, y), 1)}
+        self.vue = {(x, y) for y in range(self.hauteur) for x in range(self.largeur)
+                    if entouree_de_sol(self.grille, (x, y), 1)}
+
+    def preparer_lave(self, images, cases_lave):
+        """Images de la lave, préparées une fois (rien sans lave).
+
+        Comme pour la roche (creer_texture_roche) : des blocs de 40 px en deux
+        couches décalées d'un demi-bloc couvrent tout le rectangle de la
+        flaque, puis on ne garde que les cases de lave. Une image entière par
+        image de l'animation (3) ; chaque bloc a son propre décalage dans
+        l'animation, pour que la flaque ne « batte » pas d'un seul coup.
+        On garde aussi le morceau de chaque case : pendant l'évaporation,
+        chaque case est dessinée à part (voir dessiner_evaporation)."""
+        self.lave = set(cases_lave)     # cases encore en lave : elles bloquent la marche
+        self.temps_lave = 0.0
+        self.evaporation = None         # s depuis le début de l'évaporation (None : pas commencée)
+        self.vapeurs = []               # bouffées de vapeur en cours : {"x", "y", "age"}
+        if not self.lave:
+            return
+        # Un hasard à part, pour le seul décor : il ne change pas les étages
+        # tirés avec la graine de la partie.
+        self.hasard_lave = random.Random(self.numero)
+        xs = [x for x, _ in self.lave]
+        ys = [y for _, y in self.lave]
+        x0, y0 = min(xs), min(ys)
+        self.coin_lave = (x0 * TAILLE_CASE, y0 * TAILLE_CASE)
+        taille = ((max(xs) - x0 + 1) * TAILLE_CASE, (max(ys) - y0 + 1) * TAILLE_CASE)
+        demi = TAILLE_BLOC // 2
+        nombre = len(images["lave"])
+        blocs = [(x, y, self.hasard_lave.randrange(nombre))
+                 for decalage in (-demi, 0)
+                 for y in range(decalage, taille[1], TAILLE_BLOC)
+                 for x in range(decalage, taille[0], TAILLE_BLOC)]
+        self.images_lave = []           # par image de l'animation : la flaque entière
+        self.morceaux_lave = []         # par image de l'animation : {case: son morceau}
+        for numero_image in range(nombre):
+            texture = pygame.Surface(taille)
+            texture.fill(COULEUR_FOND_LAVE)
+            for x, y, decalage in blocs:
+                texture.blit(images["lave"][(numero_image + decalage) % nombre], (x, y))
+            # SRCALPHA : image avec transparence, vide au départ ; on n'y
+            # recopie que les cases de lave (la flaque n'est pas un rectangle).
+            flaque = pygame.Surface(taille, pygame.SRCALPHA)
+            morceaux = {}
+            for case in self.lave:
+                rect = pygame.Rect((case[0] - x0) * TAILLE_CASE, (case[1] - y0) * TAILLE_CASE,
+                                   TAILLE_CASE, TAILLE_CASE)
+                morceaux[case] = texture.subsurface(rect)
+                flaque.blit(texture, rect, area=rect)
+            self.images_lave.append(flaque)
+            self.morceaux_lave.append(morceaux)
+        # Bouffées de vapeur : des disques gris de plus en plus grands, dessinés
+        # petits puis agrandis × 2 (gros pixels, comme le reste du jeu).
+        self.images_vapeur = []
+        for rayon in range(RAYONS_VAPEUR[0], RAYONS_VAPEUR[1] + 1):
+            disque = pygame.Surface((2 * rayon + 1, 2 * rayon + 1), pygame.SRCALPHA)
+            pygame.draw.circle(disque, COULEUR_VAPEUR, (rayon, rayon), rayon)
+            self.images_vapeur.append(agrandir(disque, 2))
+
+    def couches_lave(self):
+        """Numéro de « couche » de chaque case de lave : 0 au bord de la flaque
+        (une de ses 4 voisines n'est pas de la lave), 1 juste à l'intérieur,
+        et ainsi de suite : on épluche la flaque comme un oignon."""
+        restantes = set(self.lave)
+        couches = {}
+        numero = 0
+        while restantes:
+            bord = {(x, y) for x, y in restantes
+                    if any(v not in restantes for v in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))}
+            for case in bord:
+                couches[case] = numero
+            restantes -= bord
+            numero += 1
+        return couches
+
+    def commencer_evaporation(self):
+        """Chaque case commence à refroidir d'autant plus tard qu'elle est au
+        centre : la dernière couche démarre à DUREE_EVAPORATION - FONDU_CASE_LAVE
+        s, et finit donc pile à DUREE_EVAPORATION s."""
+        couches = self.couches_lave()
+        derniere = max(couches.values()) or 1      # « or 1 » : pas de division par 0
+        etalement = DUREE_EVAPORATION - FONDU_CASE_LAVE
+        self.debuts_fondu = {case: c / derniere * etalement for case, c in couches.items()}
+        self.vapeur_lancee = set()                 # cases qui ont déjà tenté leur bouffée
+        self.evaporation = 0.0
+
+    def mettre_a_jour_lave(self, dt):
+        """Appelée par Jeu à chaque image. La lave s'anime ; quand le dragon
+        est vaincu, elle s'évapore ; à la fin, ses cases deviennent du sol
+        (l'escalier est libre) et les cases praticables sont recalculées."""
+        self.temps_lave += dt
+        for vapeur in self.vapeurs:
+            vapeur["age"] += dt
+        self.vapeurs = [v for v in self.vapeurs if v["age"] < DUREE_VAPEUR]
+        if not self.lave:
+            return
+        if self.evaporation is None:
+            if self.dragon_vaincu():
+                self.commencer_evaporation()
+            return
+        self.evaporation += dt
+        for case, debut in self.debuts_fondu.items():
+            # Au quart de son refroidissement, la case lâche (parfois) une bouffée.
+            if case not in self.vapeur_lancee and self.evaporation >= debut + FONDU_CASE_LAVE / 4:
+                self.vapeur_lancee.add(case)
+                if self.hasard_lave.random() < PROBA_VAPEUR:
+                    self.vapeurs.append({"x": (case[0] + self.hasard_lave.random()) * TAILLE_CASE,
+                                         "y": (case[1] + self.hasard_lave.random()) * TAILLE_CASE,
+                                         "age": 0.0})
+        if self.evaporation >= DUREE_EVAPORATION:
+            for x, y in self.lave:
+                self.grille[y][x] = SOL
+            self.lave = set()
+            self.calculer_praticables()
+
+    def dessiner_lave(self, surface):
+        """La flaque (une seule image), ou case par case pendant l'évaporation.
+        L'image de l'animation dépend du temps : int(temps / durée) % 3."""
+        if not self.lave:
+            return
+        image = int(self.temps_lave / DUREE_IMAGE_LAVE) % len(self.images_lave)
+        if self.evaporation is None:
+            surface.blit(self.images_lave[image], self.coin_lave)
+            return
+        for case, morceau in self.morceaux_lave[image].items():
+            # p : où en est la case, de 0 (pas commencé) à 1 (disparue).
+            p = (self.evaporation - self.debuts_fondu[case]) / FONDU_CASE_LAVE
+            if p >= 1:
+                continue
+            position = (case[0] * TAILLE_CASE, case[1] * TAILLE_CASE)
+            if p > 0:
+                morceau = morceau.copy()
+                # 1re moitié : elle refroidit. On multiplie ses couleurs par une
+                # teinte qui passe du blanc (aucun changement) à la couleur
+                # refroidie : 255 + (c - 255) × t, avec t de 0 à 1.
+                t = min(1.0, 2 * p)
+                teinte = tuple(round(255 + (c - 255) * t) for c in COULEUR_LAVE_REFROIDIE)
+                morceau.fill(teinte, special_flags=pygame.BLEND_RGB_MULT)
+                # 2e moitié : elle s'efface (opacité de 255 à 0).
+                if p > 0.5:
+                    morceau.set_alpha(round(255 * 2 * (1 - p)))
+            surface.blit(morceau, position)
+
+    def dessiner_vapeur(self, surface):
+        """Les bouffées montent, grossissent et s'effacent. Appelée par Jeu
+        après les personnages : la vapeur passe devant eux."""
+        for vapeur in self.vapeurs:
+            t = vapeur["age"] / DUREE_VAPEUR                   # de 0 à 1
+            n = len(self.images_vapeur)
+            image = self.images_vapeur[min(n - 1, int(t * n))].copy()
+            image.set_alpha(round(OPACITE_VAPEUR * (1 - t)))
+            surface.blit(image, image.get_rect(center=(round(vapeur["x"]),
+                                                       round(vapeur["y"] - MONTEE_VAPEUR * t))))
+
     # --- Questions posées par le reste du jeu ---
 
-    def est_solide(self, colonne, ligne):
-        """Vrai si la case bloque le passage. Hors de la grille = solide."""
+    def est_solide(self, colonne, ligne, lave=True):
+        """Vrai si la case bloque le passage. Hors de la grille = solide.
+        lave=True : la lave bloque aussi (pour marcher) ; lave=False : seule
+        la roche bloque (pour les tirs, qui volent au-dessus de la lave)."""
         if not (0 <= colonne < self.largeur and 0 <= ligne < self.hauteur):
             return True
-        return self.grille[ligne][colonne] == MUR
+        case = self.grille[ligne][colonne]
+        return case == MUR or (lave and case == LAVE)
 
-    def murs_autour(self, rect):
+    def murs_autour(self, rect, lave=True):
         """Liste des rectangles de murs qui touchent `rect`.
 
         Chaque case de mur est agrandie de MARGE_MURS pixels de tous les
@@ -194,7 +390,8 @@ class Etage:
         Plutôt que de tester toutes les cases de la grille, on ne regarde que
         celles que le rectangle (élargi de la marge) recouvre : quelques-unes
         seulement. C'est ce qu'utilisent les personnages pour leurs
-        collisions, et les projectiles pour savoir s'ils touchent la roche.
+        collisions, et les projectiles pour savoir s'ils touchent la roche
+        (eux avec lave=False : ils passent au-dessus de la lave).
         """
         zone = rect.inflate(2 * MARGE_MURS, 2 * MARGE_MURS)
         col_min, lig_min = case_du_point(zone.left, zone.top)
@@ -206,7 +403,7 @@ class Etage:
         murs = []
         for ligne in range(lig_min, lig_max + 1):
             for colonne in range(col_min, col_max + 1):
-                if self.est_solide(colonne, ligne):
+                if self.est_solide(colonne, ligne, lave):
                     # inflate agrandit autour du centre : + 2 × marge en tout.
                     mur = rect_case(colonne, ligne).inflate(2 * MARGE_MURS, 2 * MARGE_MURS)
                     if mur.colliderect(rect):
@@ -217,16 +414,20 @@ class Etage:
         """Vrai si c'est le dernier étage : son escalier mène à la sortie."""
         return self.numero >= NB_ETAGES
 
-    def sortie_ouverte(self):
-        """Peut-on prendre l'escalier ? Toujours, sauf au dernier étage tant
-        que le dragon est en vie, ET tant que son explosion n'est pas finie
-        (sa dépouille est encore là). any() vaut True si au moins un élément
-        est vrai : ici, s'il reste un Dragon parmi les monstres. isinstance()
+    def dragon_vaincu(self):
+        """Vrai quand le dragon est mort ET que son explosion est finie (sa
+        dépouille n'est plus là). any() vaut True si au moins un élément est
+        vrai : ici, s'il reste un Dragon parmi les monstres. isinstance()
         demande « ce monstre est-il un Dragon ? »."""
-        if not self.est_dernier():
-            return True
         return (not any(isinstance(monstre, Dragon) for monstre in self.monstres)
                 and not any(d.espece is Dragon for d in self.depouilles))
+
+    def sortie_ouverte(self):
+        """Peut-on prendre l'escalier ? Toujours, sauf au dernier étage tant
+        que le dragon n'est pas vaincu et que la lave ne s'est pas évaporée."""
+        if not self.est_dernier():
+            return True
+        return self.dragon_vaincu() and not self.lave
 
     @property
     def sens_entree(self):
@@ -392,3 +593,5 @@ class Etage:
         # ne coûte rien).
         image = self.image_escalier if self.sortie_ouverte() else self.image_sortie_fermee
         surface.blit(image, self.zone_escalier)
+        # La lave par-dessus : elle cache l'escalier tant qu'elle est là.
+        self.dessiner_lave(surface)

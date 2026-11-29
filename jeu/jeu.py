@@ -148,6 +148,8 @@ class Jeu:
         for depouille in self.etage.depouilles:
             depouille.mettre_a_jour(dt)
         self.etage.depouilles = [d for d in self.etage.depouilles if not d.fini]
+        # Salle du dragon : la lave s'anime, et s'évapore une fois le dragon vaincu.
+        self.etage.mettre_a_jour_lave(dt)
         monstres = self.etage.monstres
 
         self.ramasser_items(dt)
@@ -251,6 +253,7 @@ class Jeu:
         # existe, sinon prend le bas de la hitbox comme avant.
         for entite in sorted(entites, key=lambda e: getattr(e, "ordre_dessin", e.hitbox.bottom)):
             entite.dessiner(self.ecran)
+        self.etage.dessiner_vapeur(self.ecran)       # vapeur de la lave, devant tout le monde
         self.etage.dessiner_animation(self.ecran)
         dessiner_interface(self.ecran, self.police, self.joueur, self.images["icone_couteau"])
         if self.etat == "victoire":

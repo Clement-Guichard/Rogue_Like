@@ -11,8 +11,11 @@ Déroulement d'une colonne :
      encore dans l'ellipse dangereuse (`rayons`), il prend les dégâts ;
      sinon il l'a évitée. Un seul essai par colonne ;
   3. l'animation se termine.
-Puis, s'il reste des répétitions : une pause de `pause` secondes, et une
-nouvelle colonne apparaît, là où se trouve le joueur à ce moment-là.
+Plusieurs colonnes à la suite : chacune est un objet Colonne à part. La
+k-ième apparaît k × INTERVALLE_COLONNES secondes après la première (compté
+d'un LANCEMENT au suivant), là où se trouve le joueur à ce moment-là : s'il
+fuit, de nouvelles colonnes sortent derrière lui pendant que les
+précédentes jouent encore leur animation.
 
 Une colonne ne suit pas le joueur : elle reste là où elle est apparue.
 
@@ -47,9 +50,11 @@ class Colonne(Entite):
     imparable = True
     lie_a_la_source = True     # disparaît si son lanceur meurt (voir Jeu.deplacer_projectiles)
 
-    def __init__(self, etage, source, sprite, degats, moment, rayons, repetitions, pause):
-        """etage : l'étage (pour retrouver le joueur à chaque répétition).
-        source : le monstre qui l'a lancée. Les autres paramètres : voir
+    def __init__(self, etage, source, sprite, degats, moment, rayons, delai=0.0):
+        """UNE colonne. etage : l'étage (pour retrouver le joueur au moment où
+        elle apparaît). source : le monstre qui l'a lancée. delai : secondes
+        d'attente, invisible, avant d'apparaître ; elle se pose alors sous le
+        joueur, là où il est à ce moment-là. Les autres paramètres : voir
         Etage.atk_en_un_point. La hitbox est le rectangle autour de l'ellipse."""
         rx, ry = rayons
         super().__init__(etage.joueur.hitbox.center, 2 * rx, 2 * ry)
@@ -59,28 +64,28 @@ class Colonne(Entite):
         self.degats = degats
         self.moment = moment
         self.rayons = rayons
-        self.restantes = repetitions    # colonnes encore à faire, celle-ci comprise
-        self.pause = pause
-        self.commencer_colonne()
-
-    def commencer_colonne(self):
-        """Une nouvelle colonne, sous le joueur tel qu'il est maintenant."""
-        self.hitbox.center = self.etage.joueur.hitbox.center
-        self.restantes -= 1
-        self.en_pause = False
+        self.attente = delai        # s avant d'apparaître (0 : tout de suite)
         self.etape = 0              # rang dans sprite.sequence
         self.temps_etape = 0.0      # temps passé sur l'étape en cours
         self.temps = 0.0            # temps depuis l'apparition de la colonne
         self.coup_tente = False     # les dégâts ne sont tentés qu'une fois
+        if delai <= 0:
+            self.apparaitre()
+
+    def apparaitre(self):
+        """Elle se pose sous le joueur tel qu'il est maintenant."""
+        self.attente = 0.0
+        self.hitbox.center = self.etage.joueur.hitbox.center
 
     @property
-    def animation_finie(self):
-        return self.etape >= len(self.sprite.sequence)
+    def visible(self):
+        """Apparue et pas encore finie."""
+        return self.attente == 0 and not self.fini
 
     @property
     def fini(self):
-        """Vrai quand la dernière colonne est finie : Jeu la retire de l'étage."""
-        return self.animation_finie and not self.en_pause and self.restantes <= 0
+        """Vrai quand son animation est finie : Jeu la retire de l'étage."""
+        return self.etape >= len(self.sprite.sequence)
 
     @property
     def image(self):
@@ -88,19 +93,22 @@ class Colonne(Entite):
         return self.sprite.sequence[self.etape][0]
 
     def mettre_a_jour(self, dt, etage, cibles):
-        """Fait avancer la pause ou l'animation ; au bon moment, tente le coup."""
+        """Fait avancer l'attente ou l'animation ; au bon moment, tente le coup."""
         if self.fini:
             return
-        if self.en_pause:
-            self.temps += dt
-            if self.temps >= self.pause:
-                self.commencer_colonne()
-            return
+        if self.attente > 0:
+            self.attente -= dt
+            if self.attente > 0:
+                return
+            # Le temps qui dépasse l'attente compte déjà pour l'animation :
+            # -self.attente est ce dépassement (l'attente est passée sous 0).
+            dt = -self.attente
+            self.apparaitre()
         self.temps += dt
         self.temps_etape += dt
         # « while » et pas « if » : si une image du jeu dure plus longtemps
         # qu'une étape (ordinateur lent), on saute plusieurs étapes d'un coup.
-        while not self.animation_finie and self.temps_etape >= self.sprite.sequence[self.etape][1]:
+        while not self.fini and self.temps_etape >= self.sprite.sequence[self.etape][1]:
             self.temps_etape -= self.sprite.sequence[self.etape][1]
             self.etape += 1
         if not self.coup_tente and self.temps >= self.moment:
@@ -108,9 +116,6 @@ class Colonne(Entite):
             for cible in cibles:
                 if self.contient(cible.hitbox.center):
                     cible.recevoir_degats(self.degats, self)
-        if self.animation_finie and self.restantes > 0:
-            self.en_pause = True    # puis une autre colonne (voir plus haut)
-            self.temps = 0.0
 
     def contient(self, point):
         """Vrai si `point` est dans l'ellipse : (dx / rx)² + (dy / ry)² ≤ 1
@@ -125,12 +130,12 @@ class Colonne(Entite):
         """Clé de tri pour l'ordre de dessin (voir Jeu.dessiner) : le cercle
         est au sol, sous tout le monde (-inf, « moins l'infini », passe avant
         tout le reste) ; le pilier passe devant tout le monde (+inf)."""
-        if not self.en_pause and not self.animation_finie and self.image in self.sprite.images_dessus:
+        if self.visible and self.image in self.sprite.images_dessus:
             return float("inf")
         return float("-inf")
 
     def dessiner(self, surface):
-        if self.en_pause or self.animation_finie:
+        if not self.visible:
             return
         image = self.sprite.images[self.image]
         surface.blit(image, (self.hitbox.centerx - self.sprite.ancre[0],

@@ -201,6 +201,10 @@ class Monstre(Personnage):
         self.attaques_distance = [a for a in attaques if isinstance(a, AttaqueDistance)]
         for attaque in self.attaques_distance:
             self.equiper_tir(attaque, images)   # prépare les images du projectile
+            # Le tir de remplacement à la verticale aussi (la boule de feu du
+            # dragon en phase 2 : elle n'est pas dans sa liste d'attaques).
+            if attaque.en_verticale:
+                self.equiper_tir(attaque.en_verticale, images)
         # Attaques « au sol » (AttaqueZone, le sceau du basilic 3) : leur
         # sprite (planche agrandie comme les projectiles, voir SpriteAuSol),
         # et celle qu'il fera au prochain tir (choisie à l'avance, voir choisir_zone).
@@ -404,10 +408,11 @@ class Monstre(Personnage):
     def zone_possible(self, joueur, etage, attaque):
         """Peut-il poser l'attaque au sol sur le joueur ? Il faut qu'il soit à
         portée (distance entre les centres) et qu'aucun mur ne les sépare
-        (ligne_libre, la même vérification que pour se placer de face)."""
+        (ligne_libre, la même vérification que pour se placer de face). On
+        prend les cases « vues » (etage.vue) : la lave ne cache pas le joueur."""
         centre = pygame.Vector2(self.hitbox.center)
         return (centre.distance_to(joueur.hitbox.center) <= attaque.portee
-                and ligne_libre(self.hitbox.center, joueur.hitbox.center, etage.praticables))
+                and ligne_libre(self.hitbox.center, joueur.hitbox.center, etage.vue))
 
     def poser_zone(self, attaque, etage):
         """Demande à l'étage de lancer la colonne sous le joueur, avec SES
@@ -423,16 +428,13 @@ class Monstre(Personnage):
             self.prochaine_zone = self.choisir_zone()
             return
         degats = attaque.degats + self.degats      # ceux de l'attaque + ses dégâts propres
-        etage.atk_en_un_point(self.sprites_zone[attaque], degats, attaque.moment,
-                              attaque.rayons, attaque.repetitions, attaque.pause,
-                              source=self)
+        # L'étage renvoie la durée de toute l'attaque (dernière colonne finie).
+        duree = etage.atk_en_un_point(self.sprites_zone[attaque], degats, attaque.moment,
+                                      attaque.rayons, attaque.repetitions, source=self)
         if attaque.lancer and etage.joueur:
             self.commencer_contact(attaque.lancer, etage.joueur)   # il joue son animation de lancer
         # Bloqué (sur place, sans attaquer) jusqu'à la fin de la dernière
         # colonne, puis son rythme habituel avant la prochaine attaque.
-        # Durée des colonnes : répétitions × animation + pauses entre elles.
-        duree = (attaque.repetitions * sum(d for _, d in attaque.sequence)
-                 + (attaque.repetitions - 1) * attaque.pause)
         self.immobile = max(attaque.immobilisation, duree)
         self.recharge = duree + self.rythme
         self.prochaine_zone = self.choisir_zone()

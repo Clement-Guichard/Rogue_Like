@@ -78,8 +78,8 @@ class AttaqueZone:
     poids: float = 1                # chance relative face aux tirs (voir Monstre.choisir_zone)
     degats: int = 0                 # dégâts de la colonne ; le monstre y ajoute ses dégâts propres
     immobilisation: float = 0       # s sur place après l'avoir posée
-    repetitions: int = 1            # nombre de colonnes à la suite
-    pause: float = 0                # s entre deux colonnes
+    repetitions: int = 1            # nombre de colonnes à la suite (lancées à INTERVALLE_COLONNES s
+                                    # d'intervalle, réglé dans l'étage : voir Etage.atk_en_un_point)
     lancer: AttaqueContact | None = None   # animation jouée par le monstre en la lançant (sans coup)
     soutien: AttaqueContact | None = None  # sort joué À LA PLACE, parfois (sceau de soutien du mage)
     proba_soutien: float = 0        # chance de jouer `soutien` au lieu de l'attaque

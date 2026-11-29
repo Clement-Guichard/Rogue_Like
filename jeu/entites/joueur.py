@@ -4,6 +4,10 @@ Flèches = se déplacer ; A = coup d'épée vers le côté où il regarde ;
 S = lancer un couteau (dans la direction des flèches, sinon devant lui) ;
 E maintenue = protection derrière le bouclier (immobile, aucun dégât
 venant d'en face ; les coups dans le dos passent).
+Deux appuis rapides sur une flèche = esquive (en combat : pas chassé dans
+les 4 directions sans se retourner ; hors combat : rien).
+Hors combat, après DELAI_COURSE s de marche sans s'arrêter, il court
+(vitesse × FACTEUR_COURSE).
 
 Ses planches d'images (voir images.py) : marche dans 4 sens (droite,
 gauche, face, dos) ; attaque, lancer et protection vers la droite et vers
@@ -21,7 +25,10 @@ from config import (HITBOX_JOUEUR, ECHELLE_JOUEUR, VITESSE_JOUEUR, PV_JOUEUR,
                     AFFICHER_ZONE_EPEE, COULEUR_ZONE_EPEE,
                     COUTEAUX_DEPART, DEGATS_COUTEAU, PORTEE_COUTEAU, HITBOX_COUTEAU,
                     DUREE_IMAGE_LANCER, DUREE_IMAGE_TRANSITION, IMAGE_CHANGEMENT_ARMURE,
-                    TEINTE_PIERRE)
+                    TEINTE_PIERRE,
+                    DELAI_DOUBLE_APPUI, DUREE_IMAGE_ESQUIVE, DISTANCE_ESQUIVE,
+                    VITESSES_ESQUIVE, RECHARGE_ESQUIVE, ESQUIVE_INVINCIBLE, DELAI_COURSE, FACTEUR_COURSE,
+                    MEMOIRE_DOUBLE_APPUI)
 from jeu.entites.entite import Personnage
 from jeu.entites.projectile import AttaqueDistance, sprites
 
@@ -40,6 +47,10 @@ COUTEAU_PAR_ARMURE = {"normale": ATTAQUE_COUTEAU, "anthracite": ATTAQUE_COUTEAU_
 # Les armures dans l'ordre où il les gagne : la place dans ce tuple (0, 1, 2)
 # est le nombre de changements d'armure (voir rang_armure).
 ORDRE_ARMURES = ("normale", "anthracite", "doree")
+# Flèche -> direction (x, y) ; l'axe y de l'écran pointe vers le bas.
+FLECHES = {pygame.K_RIGHT: (1, 0), pygame.K_LEFT: (-1, 0), pygame.K_DOWN: (0, 1), pygame.K_UP: (0, -1)}
+# Sens du regard -> direction « droit devant ».
+REGARD = {"droite": (1, 0), "gauche": (-1, 0), "face": (0, 1), "dos": (0, -1)}
 
 
 def ancrage(planche):
@@ -72,6 +83,23 @@ def ancrage(planche):
     return image.get_width() / 2 - casque.centerx, image.get_height() - bas
 
 
+def ancrage_esquive(nom, planche, planches):
+    """Décalage des planches d'esquive. On ne peut pas les mesurer avec
+    ancrage() : les fantômes, la poussière et les traits de vitesse dépassent
+    du chevalier (au-dessus de son casque, sous ses pieds…).
+    Mais chaque image d'esquive est l'image de marche posée au MILIEU d'une
+    case élargie : de la même marge à gauche et à droite, et (esquives
+    verticales) de la même marge en haut et en bas. On reprend donc
+    l'ancrage de la marche de la même vue, et on descend l'image de la marge
+    du bas. Vue de gauche : l'image est le miroir de celle de droite, son
+    décalage horizontal change de signe."""
+    vue = nom.split("_")[1]                          # "esquive_gauche_avant" -> "gauche"
+    marche = planches["droite" if vue in ("droite", "gauche") else vue]
+    dx, dy = ancrage(marche)
+    marge_bas = (planche[0].get_height() - marche[0].get_height()) // 2
+    return (-dx if vue == "gauche" else dx), dy + marge_bas
+
+
 class Joueur(Personnage):
     def __init__(self, centre, images):
         largeur, hauteur = HITBOX_JOUEUR    # px à l'écran, indépendante des images
@@ -80,7 +108,9 @@ class Joueur(Personnage):
         # Celles qu'on utilise sont données par self.planches (propriété, plus bas).
         self.armures = images["joueur"]
         # Décalage de chaque planche de chaque armure, calculé une fois pour toutes.
-        self.ancrages = {armure: {nom: ancrage(planche) for nom, planche in planches.items()}
+        self.ancrages = {armure: {nom: (ancrage_esquive(nom, planche, planches) if nom.startswith("esquive")
+                                        else ancrage(planche))
+                                  for nom, planche in planches.items()}
                          for armure, planches in self.armures.items()}
         self.xp = 0                         # points d'expérience (jusqu'à XP_MAX)
         # Changement d'armure (voir avancer_transition) :
@@ -107,6 +137,20 @@ class Joueur(Personnage):
         self.images_pierre = {}             # versions « pierre » des images déjà utilisées
         self.image_courante = 0
         self.temps_image = 0.0              # temps passé sur l'image courante
+        # Esquive (deux appuis rapides sur une flèche, voir lire_double_appui) :
+        # - esquive : None, ou (nom de la planche, direction, distance) pendant une esquive ;
+        # - recharge : s restantes avant de pouvoir esquiver à nouveau ;
+        # - horloge : temps écoulé depuis le début (pour mesurer l'écart entre deux appuis) ;
+        # - fleches_avant : flèches enfoncées à l'image précédente ;
+        # - premiers_appuis : flèche -> (moment du 1er appui, côté et sens du regard À CE MOMENT).
+        self.esquive = None
+        # Course : temps de marche continue hors combat (voir mettre_a_jour).
+        self.temps_marche = 0.0
+        self.recharge = 0.0
+        self.horloge = 0.0
+        self.fleches_avant = set()
+        self.premiers_appuis = {}
+        self.appui_en_attente = None        # (double appui, moment) pas encore utilisé
 
         # Couteaux : son attaque à distance (voir lancer_couteau).
         self.couteaux = COUTEAUX_DEPART     # nombre de couteaux en poche
@@ -127,6 +171,8 @@ class Joueur(Personnage):
         Certaines attaques passent le bouclier (imparable : le pilier du
         sceau, qui sort du sol) : getattr lit l'attribut s'il existe, sinon False."""
         if self.protege and not getattr(source, "imparable", False) and self.vient_de_face(source):
+            return
+        if ESQUIVE_INVINCIBLE and self.esquive:
             return
         super().recevoir_degats(degats, source)
 
@@ -350,6 +396,72 @@ class Joueur(Personnage):
         self.tirer(direction, etage, attaque=COUTEAU_PAR_ARMURE[self.armure_affichee],
                    degats=DEGATS_COUTEAU + self.degats)
 
+    # --- Esquive ---
+
+    def lire_double_appui(self):
+        """Repère un double appui sur une flèche. Renvoie (direction, côté,
+        sens) : la direction de la flèche, et le côté (vers_gauche) et le sens
+        du regard qu'il avait au PREMIER appui ; ou None.
+
+        get_pressed() dit seulement si une touche est enfoncée. Un appui, c'est
+        une touche enfoncée maintenant qui ne l'était pas à l'image précédente
+        (comme un front montant sur une entrée d'un microcontrôleur). On garde
+        donc les flèches de l'image précédente dans fleches_avant.
+        Au 1er appui, on note l'heure et le regard ; au 2e appui sur la même
+        flèche, moins de DELAI_DOUBLE_APPUI s plus tard, c'est un double appui.
+        Pourquoi garder le regard du 1er appui ? Le 1er appui le fait marcher,
+        donc se tourner vers la flèche. Pour un pas chassé en arrière, il faut
+        retrouver le côté où il regardait AVANT."""
+        touches = pygame.key.get_pressed()
+        enfoncees = {touche for touche in FLECHES if touches[touche]}
+        resultat = None
+        for touche in enfoncees - self.fleches_avant:          # les flèches qu'on vient d'enfoncer
+            premier = self.premiers_appuis.get(touche)
+            if premier and self.horloge - premier[0] <= DELAI_DOUBLE_APPUI:
+                resultat = (pygame.Vector2(FLECHES[touche]), premier[1], premier[2])
+                del self.premiers_appuis[touche]               # un 3e appui recommence à zéro
+            else:
+                self.premiers_appuis[touche] = (self.horloge, self.vers_gauche, self.sens)
+        self.fleches_avant = enfoncees
+        return resultat
+
+    def commencer_esquive(self, appui, en_combat):
+        """Choisit l'esquive d'après le double appui (voir lire_double_appui).
+
+        En combat : pas chassé dans la direction de la flèche, sans se
+        retourner. Il reprend le côté qu'il avait au 1er appui (de face ou de
+        dos, il se met de profil de ce côté) ; vers ce côté = « avant », à
+        l'opposé = « arriere », sinon « haut » ou « bas ».
+        Hors combat : rien (le double appui est ignoré, il marche ou court)."""
+        if not en_combat:
+            return
+        direction, cote_gauche, _ = appui
+        self.vers_gauche = cote_gauche
+        self.regarder_de_cote()
+        if direction.y:
+            mouvement = "haut" if direction.y < 0 else "bas"
+        else:
+            mouvement = "avant" if (direction.x < 0) == self.vers_gauche else "arriere"
+        self.esquive = (f"esquive_{self.sens}_{mouvement}", direction, DISTANCE_ESQUIVE)
+        self.premiere_image()
+
+    def avancer_esquive(self, dt, etage, obstacles):
+        """Fait avancer l'esquive en cours : une image toutes les
+        DUREE_IMAGE_ESQUIVE s. Pendant l'image i, il parcourt la part
+        VITESSES_ESQUIVE[i] / somme de la distance : vite au début, puis il freine.
+        bouger() respecte les murs et les monstres, comme la marche.
+        Après la dernière image, l'esquive est finie et la recharge commence
+        (RECHARGE_ESQUIVE ; 0 : esquives à volonté)."""
+        nom, direction, distance = self.esquive
+        part = VITESSES_ESQUIVE[self.image_courante] / sum(VITESSES_ESQUIVE)
+        vitesse = distance * part / DUREE_IMAGE_ESQUIVE           # px/s pendant cette image
+        self.bouger(direction * vitesse * dt, etage, obstacles)
+        if (self.image_suivante(dt, DUREE_IMAGE_ESQUIVE)
+                and self.image_courante == len(VITESSES_ESQUIVE)):
+            self.esquive = None
+            self.recharge = RECHARGE_ESQUIVE
+            self.premiere_image()
+
     # --- Mise à jour ---
 
     def lire_attaques(self):
@@ -374,10 +486,32 @@ class Joueur(Personnage):
         animation commencée va jusqu'au bout : la protection, la marche ou
         l'attaque suivante ne commencent qu'après."""
         self.avancer_transition(dt)        # avant tout : même pendant une attaque
+        # Les flèches sont lues à chaque image, quoi qu'il fasse : sinon un appui
+        # fait pendant une attaque serait pris pour un nouvel appui ensuite.
+        self.horloge += dt
+        self.recharge = max(0.0, self.recharge - dt)
+        # Un double appui est gardé en mémoire (MEMOIRE_DOUBLE_APPUI s) : fait
+        # pendant une esquive, il lance la suivante dès la fin de celle-ci
+        # (on peut enchaîner les esquives) ; trop vieux, il est oublié.
+        double_appui = self.lire_double_appui()
+        en_combat = any(monstre.en_chasse for monstre in etage.monstres)
+        # Course : on note combien de temps il marchait déjà, puis on remet le
+        # compteur à 0. Seule la marche (tout en bas) le remet à sa valeur + dt :
+        # tout le reste (arrêt, attaque, bouclier, esquive, pétrification, combat)
+        # passe par un « return » avant, et le compteur reste donc à 0.
+        temps_marche, self.temps_marche = self.temps_marche, 0.0
+        if double_appui:
+            self.appui_en_attente = (double_appui, self.horloge)
+        elif self.appui_en_attente and self.horloge - self.appui_en_attente[1] > MEMOIRE_DOUBLE_APPUI:
+            self.appui_en_attente = None
         # Pétrifié (regard du basilic) : il ne fait plus rien, pas même se
         # protéger ; il reste dans la pose où il a été figé.
         if self.petrifie > 0:
             self.petrifie = max(0.0, self.petrifie - dt)
+            return
+        # Pendant une esquive, il ne fait rien d'autre (ni attaque, ni bouclier).
+        if self.esquive:
+            self.avancer_esquive(dt, etage, obstacles)
             return
         self.lire_attaques()
         if self.en_attaque:
@@ -394,10 +528,23 @@ class Joueur(Personnage):
             self.regarder_de_cote()
             self.premiere_image()
             return
+        # Double appui : esquive (en combat si au moins un monstre le poursuit).
+        if self.appui_en_attente and self.recharge == 0:
+            self.commencer_esquive(self.appui_en_attente[0], en_combat)
+            self.appui_en_attente = None
+            if self.esquive:
+                self.avancer_esquive(dt, etage, obstacles)
+                return
         direction = self.lire_clavier()
-        self.deplacer(direction, dt, etage, obstacles)
+        en_mouvement = direction.length_squared() > 0
+        # Course : hors combat, après DELAI_COURSE s de marche sans s'arrêter.
+        if en_mouvement and not en_combat:
+            self.temps_marche = temps_marche + dt
+        facteur = FACTEUR_COURSE if self.temps_marche >= DELAI_COURSE else 1.0
+        self.deplacer(direction, dt, etage, obstacles, facteur)
         self.choisir_sens(direction)
-        self.animer_marche(dt, en_mouvement=direction.length_squared() > 0)
+        # L'animation de marche accélère aussi : sinon ses pieds glisseraient sur le sol.
+        self.animer_marche(dt * facteur, en_mouvement)
 
     def choisir_sens(self, direction):
         """Il regarde là où il va.
@@ -505,6 +652,8 @@ class Joueur(Personnage):
             nom = "lancer_" + cote
         elif self.protege:
             nom = "protection_" + cote
+        elif self.esquive:
+            nom = self.esquive[0]
         else:
             nom = self.sens
         image = self.planches[nom][self.image_courante]
