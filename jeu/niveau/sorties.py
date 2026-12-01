@@ -26,11 +26,12 @@ SENS_ENTREE = {"bas": "dos", "haut": "face", "gauche": "droite", "droite": "gauc
 # (en marchant vers la droite, il sort d'une porte ouverte à droite,
 # creusée dans un mur à sa gauche).
 PORTE_POUR_SENS = {"dos": "haut", "face": "bas", "droite": "droite", "gauche": "gauche"}
-SENS_OPPOSE = {"dos": "face", "face": "dos", "droite": "gauche", "gauche": "droite"}
-# Porte d'arrivée : si le bord de la zone jouable est à au plus ENCASTRER_MAX cases derrière le
-# joueur, on recule son point d'arrivée pour que le bloc de la porte soit dans la roche du bord
-# (porte creusée dans la paroi). Sinon le bloc restait un petit rectangle collé au bord.
-ENCASTRER_MAX = 10
+# Porte d'arrivée : le point d'arrivée du joueur peut reculer d'au plus RECUL_PORTE_MAX cases
+# pour que la porte soit creusée dans un vrai mur (voir adosser_porte).
+RECUL_PORTE_MAX = 12
+# Sinon, on cherche le mur le plus proche dans toutes les directions, à au plus
+# RAYON_PORTE_MAX cases de chemin (voir generation.portes_proches).
+RAYON_PORTE_MAX = 40
 
 PROFONDEUR_ENTREE = 36    # px : du fond de l'escalier jusqu'au nez de la 1re marche
 PROFONDEUR_PORTE = 40     # px de la porte (affichée x2) posés sur le mur : toute la porte (linteau au fond)
@@ -48,6 +49,19 @@ def perpendiculaire(direction):
     """Direction à angle droit : sert à parcourir la largeur d'un bloc."""
     dx, dy = direction
     return -dy, dx
+
+
+def axes_porte(sens):
+    """Pour un joueur qui sort d'une porte en marchant dans le sens `sens` :
+    (dx, dy) = sa direction de marche, (px, py) = la direction le long du mur."""
+    direction = DIRECTIONS[PORTE_POUR_SENS[sens]]
+    return direction, perpendiculaire(direction)
+
+
+def est_roche(grille, x, y):
+    """Vrai si la case (x, y) est du mur. Hors de la grille, c'est de la
+    roche aussi : le bord de la carte compte comme un mur."""
+    return not (0 <= x < len(grille[0]) and 0 <= y < len(grille)) or grille[y][x] == MUR
 
 
 def rect_escalier(case, cote):
@@ -111,25 +125,23 @@ def choisir_escalier(grille, distances):
     Renvoie (case, côté). S'il n'y a aucun emplacement contre un mur (cela
     ne devrait pas arriver), on revient à l'ancienne règle : la case la plus
     loin, l'escalier ouvert vers la zone la plus large.
+
+    Les trois règles sont testées de la moins chère à la plus chère (3 cases,
+    puis 9, puis 9) : « and » s'arrête au premier Faux, et presque toutes les
+    cases échouent dès la première (elles ne sont pas à 2 cases d'un mur).
     """
-    hauteur, largeur = len(grille), len(grille[0])
-
     def est_sol(x, y):
-        return 0 <= x < largeur and 0 <= y < hauteur and grille[y][x] != MUR
-
-    def est_mur(x, y):
-        return not (0 <= x < largeur and 0 <= y < hauteur) or grille[y][x] == MUR
+        return not est_roche(grille, x, y)
 
     candidats = []
     for (x, y), distance in distances.items():
         for cote, (ox, oy) in DIRECTIONS.items():
             px, py = perpendiculaire((ox, oy))
-            bloc = all(est_sol(x + i * ox + j * px, y + i * oy + j * py)
-                       for i in (-1, 0, 1) for j in (-1, 0, 1))
-            dos_au_mur = all(est_mur(x - 2 * ox + j * px, y - 2 * oy + j * py) for j in (-1, 0, 1))
-            devant = all((x + i * ox + j * px, y + i * oy + j * py) in distances
-                         for i in (2, 3, 4) for j in (-1, 0, 1))
-            if bloc and dos_au_mur and devant:
+            if (all(est_roche(grille, x - 2 * ox + j * px, y - 2 * oy + j * py) for j in (-1, 0, 1))
+                    and all(est_sol(x + i * ox + j * px, y + i * oy + j * py)
+                            for i in (-1, 0, 1) for j in (-1, 0, 1))
+                    and all((x + i * ox + j * px, y + i * oy + j * py) in distances
+                            for i in (2, 3, 4) for j in (-1, 0, 1))):
                 candidats.append((distance, place_devant(est_sol, (x, y), cote), (x, y), cote))
     if candidats:
         # max compare d'abord la distance, puis la place devant les marches.
@@ -155,7 +167,6 @@ def place_devant(est_sol, case, cote):
     return total
 
 
-# --- Porte d'arrivée ---
 # --- Porte d'arrivée ---
 
 def espace(depart, sens, largeur, hauteur, marge):
@@ -183,18 +194,48 @@ def choisir_sens_sortie(depart, sens, largeur, hauteur, marge):
     return sens
 
 
-def encastrer_porte(depart, sens, largeur, hauteur, marge):
-    """Si le bord est proche DERRIÈRE lui (au plus ENCASTRER_MAX cases), recule
-    le point d'arrivée jusqu'à ce qu'il ne reste qu'une case jouable derrière :
-    le bloc de la porte (2 à 4 cases derrière, voir mur_derriere) tombe alors
-    dans la roche du bord, et la porte est creusée dans la paroi. Sinon, le
-    bloc formait un petit rectangle de roche collé au bord (« bout de mur »)."""
-    derriere = espace(depart, SENS_OPPOSE[sens], largeur, hauteur, marge)
-    if not 1 < derriere <= ENCASTRER_MAX:
-        return depart
-    dx, dy = DIRECTIONS[PORTE_POUR_SENS[sens]]        # sens de marche
-    recul = derriere - 1
-    return depart[0] - recul * dx, depart[1] - recul * dy
+def adosser_porte(grille, depart, sens):
+    """Point d'arrivée reculé jusqu'au mur qui est DERRIÈRE le joueur, pour
+    que la porte soit creusée dans ce mur (et pas dans un bloc posé au milieu
+    du sol). Renvoie la nouvelle case de départ, ou None s'il n'y a pas
+    de mur à moins de RECUL_PORTE_MAX cases derrière lui.
+
+    On regarde les 3 voies du milieu de la porte (elle fait 52 px, un peu
+    plus de 3 cases) et, sur chacune, la distance de la première case de
+    roche derrière le départ. On garde la PLUS GRANDE : le devant du bloc de
+    la porte (2 cases derrière le départ, voir mur_derriere) arrive au fond
+    du mur, l'ouverture de la porte est dégagée sur toute sa largeur. Là où
+    le mur avance un peu plus, la roche recouvre simplement le bloc.
+    Hors de la grille, c'est de la roche (voir est_roche)."""
+    (dx, dy), (px, py) = axes_porte(sens)             # sens de marche, le long du mur
+    x, y = depart
+    distances = []
+    for j in (-1, 0, 1):
+        # next(…, None) : la première distance i où il y a de la roche, None si aucune.
+        i = next((i for i in range(1, RECUL_PORTE_MAX + 3)
+                  if est_roche(grille, x - i * dx + j * px, y - i * dy + j * py)), None)
+        if i is None:
+            return None
+        distances.append(i)
+    recul = max(distances) - 2                        # le mur arrive à 2 cases derrière lui
+    if recul < 0:
+        return None
+    return x - recul * dx, y - recul * dy
+
+
+def porte_possible(grille, case, sens):
+    """Vrai si une porte peut être creusée juste derrière `case`, pour un
+    joueur qui en sort en marchant dans le sens `sens` : sur les 3 voies du
+    milieu de la porte, de la roche 2 cases derrière (le mur), et du sol sur
+    la case derrière, la case elle-même et les deux devant (pour sortir)."""
+    (dx, dy), (px, py) = axes_porte(sens)
+    x, y = case
+    for j in (-1, 0, 1):
+        for i in (2, 1, 0, -1, -2):                   # i > 0 : derrière ; i < 0 : devant
+            roche = est_roche(grille, x - i * dx + j * px, y - i * dy + j * py)
+            if roche != (i == 2):                     # roche en i = 2, sol partout ailleurs
+                return False
+    return True
 
 
 def mur_derriere(depart, sens):
@@ -202,8 +243,7 @@ def mur_derriere(depart, sens):
     porte : un bloc de 3 cases d'épaisseur (la porte s'enfonce de 32 px) sur
     5 de long (la porte en fait 52), à 2 cases du départ, du côté opposé au
     sens de marche."""
-    dx, dy = DIRECTIONS[PORTE_POUR_SENS[sens]]
-    px, py = perpendiculaire((dx, dy))
+    (dx, dy), (px, py) = axes_porte(sens)
     x, y = depart
     return [(x - i * dx + j * px, y - i * dy + j * py) for i in (2, 3, 4) for j in range(-2, 3)]
 

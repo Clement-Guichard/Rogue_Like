@@ -33,6 +33,7 @@ de la tête qu'une image sur N : les images de la traînée sont plus
 import math
 from collections import deque
 from dataclasses import dataclass
+from typing import Callable
 
 import pygame
 
@@ -86,6 +87,14 @@ class AttaqueDistance:
     # se raccorder d'un segment à l'autre). 0 : l'animation est jouée une
     # fois sur la course, chaque segment garde l'image de son passage.
     duree_boucle: float = 0
+    # Animation jouée par le tireur avant que le projectile parte (une
+    # AttaqueContact sans coup : les yeux du fantôme 3 qui se chargent), ou
+    # None : il part tout de suite. visee : s après le début de cette animation
+    # où il vise une dernière fois (None : la direction choisie au début).
+    lancer: object = None
+    visee: float | None = None
+    impact: str | None = None       # sprite joué là où il touche (pas encore branché)
+    effet: Callable | None = None   # fonction effet(tireur, cible) quand il touche (aucune pour l'instant)
     # Attaque tirée à la place quand le tir est vertical (None : aucune).
     # Le dragon : sa traînée n'a pas de version verticale, il lance alors
     # une boule de feu. (Entre guillemets : la classe n'est pas encore
@@ -226,6 +235,7 @@ class Projectile(Entite):
         self.direction = direction.normalize()
         self.planches = [orienter(planche, self.direction, attaque.orientable) for planche in images]
         self.degats = degats
+        self.effet = attaque.effet
         self.portee = attaque.portee
         # Zone testée contre les murs : plus petite que la hitbox si
         # l'attaque a un agrandissement_hitbox (voir AttaqueDistance.hitbox_murs).
@@ -316,6 +326,8 @@ class Projectile(Entite):
                 # self (et pas self.source) : le bouclier regarde d'où arrive
                 # le PROJECTILE. Un tir venant de face est bloqué.
                 cible.recevoir_degats(self.degats, self)
+                if self.effet:
+                    self.effet(self.source, cible)
                 self.en_vol = False
                 return
         # La zone des murs suit le centre de la hitbox.

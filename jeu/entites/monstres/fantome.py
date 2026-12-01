@@ -12,8 +12,8 @@ from config import (STATS_FANTOME, DEGATS_TIR_FANTOME, HITBOX_FANTOME, ECHELLES_
                     ESPACEMENT_TIR_FANTOME, IMMOBILISATION_TIR_FANTOME, POIDS_TIR_FANTOME,
                     POIDS_LASER_CHARGE_FANTOME, DEGATS_LASER_CHARGE_FANTOME, DUREES_CHARGE_FANTOME,
                     PORTEE_LASER_CHARGE_FANTOME, SPRITES_LASER_CHARGE_FANTOME,
-                    DUREE_IMAGE_LASER_CHARGE, IMMOBILISATION_LASER_CHARGE_FANTOME)
-from jeu.entites.attaques import AttaqueChargee, AttaqueContact
+                    DUREE_IMAGE_LASER_CHARGE, IMMOBILISATION_LASER_CHARGE_FANTOME, DELAI_VISEE_LASER_CHARGE)
+from jeu.entites.attaques import AttaqueContact
 from jeu.entites.monstres.monstre import Monstre, assembler_attaques, tirs_par_type
 from jeu.entites.projectile import AttaqueDistance, sprites
 
@@ -42,12 +42,14 @@ class Fantome(Monstre):
     # Laser chargé (28/11), fantôme 3 seulement : 40 % de ses attaques.
     # Même vitesse, même taille et même espacement que son laser habituel,
     # mais 12 sprites (traînée plus longue) et une animation en boucle.
-    LASER_CHARGE = AttaqueChargee(
-        tir=AttaqueDistance(sprites("fantome_charge3", SPRITES_LASER_CHARGE_FANTOME),
-                            portee=PORTEE_LASER_CHARGE_FANTOME, taille=TAILLES_TIR_FANTOME[3],
-                            vitesse=VITESSES_TIR_FANTOME[3], espacement=ESPACEMENT_TIR_FANTOME,
-                            immobilisation=IMMOBILISATION_LASER_CHARGE_FANTOME,
-                            degats=DEGATS_LASER_CHARGE_FANTOME, duree_boucle=DUREE_IMAGE_LASER_CHARGE),
-        lancer=AttaqueContact("fantome_charge3", blesse=False, durees=DUREES_CHARGE_FANTOME),
-        poids=POIDS_LASER_CHARGE_FANTOME)
+    # Un projectile comme les autres, avec une animation de lancement (ses yeux
+    # qui se chargent) et une dernière visée DELAI_VISEE_LASER_CHARGE s après
+    # le début : le joueur est prévenu, mais doit esquiver au bon moment.
+    LASER_CHARGE = AttaqueDistance(sprites("fantome_charge3", SPRITES_LASER_CHARGE_FANTOME),
+                                   portee=PORTEE_LASER_CHARGE_FANTOME, taille=TAILLES_TIR_FANTOME[3],
+                                   vitesse=VITESSES_TIR_FANTOME[3], espacement=ESPACEMENT_TIR_FANTOME,
+                                   immobilisation=IMMOBILISATION_LASER_CHARGE_FANTOME,
+                                   degats=DEGATS_LASER_CHARGE_FANTOME, duree_boucle=DUREE_IMAGE_LASER_CHARGE,
+                                   lancer=AttaqueContact("fantome_charge3", durees=DUREES_CHARGE_FANTOME),
+                                   visee=DELAI_VISEE_LASER_CHARGE, poids=POIDS_LASER_CHARGE_FANTOME)
     ATTAQUES[3] = ATTAQUES[3] + (LASER_CHARGE,)

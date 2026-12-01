@@ -6,12 +6,12 @@ Le minotaure 3 a aussi une deuxième attaque au contact : le tourbillon
 
 from config import (STATS_MINOTAURE, DEGATS_HACHE_MINOTAURE, DEGATS_TIR_MINOTAURE, HITBOX_MINOTAURE, ECHELLES_MINOTAURE, AGRO_MINOTAURE,
                     PORTEE_TIR_MINOTAURE, TAILLES_TIR_MINOTAURE, SPRITES_TIR_MINOTAURE, VITESSES_TIR_MINOTAURE,
-                    ESPACEMENT_TIR_MINOTAURE, IMAGE_COUP_MINOTAURE, POIDS_TIR_MINOTAURE,
+                    ESPACEMENT_TIR_MINOTAURE, IMAGE_COUP_MINOTAURE,
                     POIDS_HACHE_MINOTAURE,
                     POIDS_TOURBILLON_MINOTAURE, PORTEE_TOURBILLON_MINOTAURE,
                     DUREES_TOURBILLON_MINOTAURE, IMAGES_COUP_TOURBILLON_MINOTAURE,
                     DEGATS_TOURBILLON_MINOTAURE)
-from jeu.entites.attaques import AttaqueContact
+from jeu.entites.attaques import AttaqueContact, coups_autour
 from jeu.entites.monstres.monstre import (Monstre, assembler_attaques, contacts_par_type,
                                           tirs_par_type)
 
@@ -29,16 +29,16 @@ class Minotaure(Monstre):
     TIRS = tirs_par_type("minotaure", SPRITES_TIR_MINOTAURE, nombre_sprites=SPRITES_TIR_MINOTAURE,
                          portee=PORTEE_TIR_MINOTAURE, taille=TAILLES_TIR_MINOTAURE,
                          vitesse=VITESSES_TIR_MINOTAURE, espacement=ESPACEMENT_TIR_MINOTAURE,
-                         poids=POIDS_TIR_MINOTAURE, degats=DEGATS_TIR_MINOTAURE)
+                         degats=DEGATS_TIR_MINOTAURE)
 
     # Tourbillon du minotaure 3 : il lève sa hache, tourne 6 fois sur lui-même
     # puis reste étourdi (tout est dans l'animation, 38 images de durées
-    # différentes : durees). Un coup à chaque tour (images_coup), de
+    # différentes : durees). Un coup à chaque tour (un coup par image de coup), de
     # DEGATS_TOURBILLON_MINOTAURE dégâts (degats). La portée compte
     # tout autour de lui, comme pour toutes les attaques au contact (voir
     # Monstre.joueur_a_portee) : pas besoin d'être en face.
-    TOURBILLON = AttaqueContact("minotaure_tourbillon3", portee=PORTEE_TOURBILLON_MINOTAURE,
-                                images_coup=IMAGES_COUP_TOURBILLON_MINOTAURE,
+    TOURBILLON = AttaqueContact("minotaure_tourbillon3",
+                                coups=coups_autour(IMAGES_COUP_TOURBILLON_MINOTAURE, PORTEE_TOURBILLON_MINOTAURE),
                                 durees=DUREES_TOURBILLON_MINOTAURE,
                                 degats=DEGATS_TOURBILLON_MINOTAURE,
                                 poids=POIDS_TOURBILLON_MINOTAURE)

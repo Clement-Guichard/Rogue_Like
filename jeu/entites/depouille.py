@@ -32,8 +32,7 @@ class Depouille(Entite):
         self.durees = durees
         self.decalage_pieds = decalage_pieds
         self.espece = espece
-        self.image_courante = 0
-        self.temps_image = 0.0
+        self.premiere_image()
 
     @property
     def fini(self):

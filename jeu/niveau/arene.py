@@ -10,14 +10,15 @@ Forme (réglages dans config.py, en pixels, convertis en cases) :
   - ses quatre coins sont « en escalier » (COINS_ARENE) ;
   - au centre, une flaque de lave en losange à gradins (LIGNES_LAVE_ARENE),
     posée sur l'escalier de sortie : on ne peut pas l'atteindre ;
-  - le dragon apparaît au-dessus de la lave ;
+  - le dragon apparaît au centre de la lave : il vole (Dragon.VOLE), la lave
+    ne l'arrête pas ;
   - le joueur entre toujours par une porte dans le mur de gauche, en
     marchant vers la droite (de profil).
 La lave s'évapore quand le dragon est vaincu : voir Etage.mettre_a_jour_lave.
 """
 
 from config import (MUR, SOL, LAVE, MARGE_BORD, COINS_ARENE, LIGNES_LAVE_ARENE,
-                    HAUTEUR_LIGNE_LAVE, ECART_DRAGON_LAVE, NB_DECORS_MIN, NB_DECORS_MAX)
+                    HAUTEUR_LIGNE_LAVE, NB_DECORS_MIN, NB_DECORS_MAX)
 from jeu.niveau.generation import RAYON_MUR, choisir_cases_espacees, en_cases
 from jeu.niveau.grille import entouree_de_sol
 
@@ -76,8 +77,9 @@ def generer_arene(largeur, hauteur, rng):
                 grille[y][x] = LAVE
                 cases_lave.add((x, y))
 
-    # Le dragon : au-dessus de la lave, centré.
-    case_dragon = (cx, haut_lave - en_cases(ECART_DRAGON_LAVE))
+    # Le dragon : au centre de la lave (le centre de sa hitbox sur la case
+    # du milieu de la flaque, qui est aussi celle de l'escalier).
+    case_dragon = (cx, cy)
     # Le joueur : contre le mur de gauche, à mi-hauteur. Deux cases derrière
     # lui, c'est la roche du bord : la porte y est creusée (voir
     # sorties.placement_porte, qui met le bord du mur 1,5 case derrière lui).

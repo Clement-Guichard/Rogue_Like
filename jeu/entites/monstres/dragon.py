@@ -22,6 +22,8 @@ Phase 2 (Dragon2/) : au contact, grand battement d'ailes (60 %, portée
 feu sous le joueur (70 %, comme le sceau des mages : Etage.atk_en_un_point)
 ou grande traînée de flammes (30 %, 16 sprites). Il garde l'IA « contact »."""
 
+from dataclasses import replace
+
 from config import (STATS_DRAGON, HITBOX_DRAGON, ECHELLES_DRAGON, AGRO_DRAGON,
                     PORTEE_TIR_DRAGON, TAILLES_TIR_DRAGON, SPRITES_TIR_DRAGON, VITESSES_TIR_DRAGON,
                     IMAGE_COUP_COMBUSTION_DRAGON, PORTEE_COMBUSTION_DRAGON, POIDS_COMBUSTION_DRAGON,
@@ -41,10 +43,9 @@ from config import (STATS_DRAGON, HITBOX_DRAGON, ECHELLES_DRAGON, AGRO_DRAGON,
                     REPETITIONS_COLONNE_DRAGON2, PORTEE_COLONNE_DRAGON2,
                     POIDS_COLONNE_DRAGON2,
                     DEGATS_TRAINEE_DRAGON2, SPRITES_TRAINEE_DRAGON2, POIDS_TRAINEE_DRAGON2)
-from jeu.entites.attaques import AttaqueContact, AttaqueZone
+from jeu.entites.attaques import AttaqueContact, AttaqueZone, coups_autour
 from jeu.entites.monstres.monstre import Monstre, tirs_par_type
 from jeu.entites.projectile import AttaqueDistance, sprites
-from jeu.images import miroir
 
 
 class Dragon(Monstre):
@@ -54,6 +55,9 @@ class Dragon(Monstre):
     HITBOX = HITBOX_DRAGON
     ECHELLES = ECHELLES_DRAGON
     AGRO = AGRO_DRAGON
+    # Il vole : la lave de sa salle ne l'arrête pas (collisions : Entite.bouger ;
+    # chemin : Jeu.calculer_carte, qui lui fait une carte où la lave est du sol).
+    VOLE = True
     # Sa mort (compression, explosion, dissipation) n'a pas des images de
     # même durée : l'explosion va plus vite.
     DUREES_MORT = DUREES_MORT_DRAGON
@@ -94,37 +98,30 @@ class Dragon(Monstre):
     # distance où il s'arrête pour la lancer) et son poids :
     # - combustion : les flammes autour de son corps (animation "dragon1") ;
     # - battement d'ailes : l'onde part tout autour de lui ("dragon_onde1").
-    COMBUSTION = AttaqueContact("dragon1", portee=PORTEE_COMBUSTION_DRAGON,
-                                image_coup=IMAGE_COUP_COMBUSTION_DRAGON,
+    COMBUSTION = AttaqueContact("dragon1", coups=coups_autour((IMAGE_COUP_COMBUSTION_DRAGON,),
+                                                              PORTEE_COMBUSTION_DRAGON),
                                 poids=POIDS_COMBUSTION_DRAGON, degats=DEGATS_COMBUSTION_DRAGON)
-    ONDE = AttaqueContact("dragon_onde1", portee=PORTEE_ONDE_DRAGON,
-                          image_coup=IMAGE_COUP_ONDE_DRAGON, poids=POIDS_ONDE_DRAGON,
-                          degats=DEGATS_ONDE_DRAGON)
+    ONDE = AttaqueContact("dragon_onde1", coups=coups_autour((IMAGE_COUP_ONDE_DRAGON,), PORTEE_ONDE_DRAGON),
+                          poids=POIDS_ONDE_DRAGON, degats=DEGATS_ONDE_DRAGON)
 
-    # Transition vers la phase 2 : une « attaque » de contact sans coup
-    # (blesse=False), qu'il ne choisit jamais lui-même (elle n'est pas dans
+    # Transition vers la phase 2 : une AttaqueContact sans coup (animation
+    # seule), qu'il ne choisit jamais lui-même (elle n'est pas dans
     # ATTAQUES) : c'est recevoir_degats qui la lance. On réutilise ainsi tout
     # ce que Monstre sait déjà faire pendant une attaque : rester sur place,
     # jouer la planche avec ses durées, la dessiner à la place de la marche.
     # La flaque déborde sous ses pattes : l'image descend de decalage_bas px.
-    TRANSITION = AttaqueContact("dragon_transition1", blesse=False,
-                                durees=DUREES_TRANSITION_DRAGON,
+    TRANSITION = AttaqueContact("dragon_transition1", durees=DUREES_TRANSITION_DRAGON,
                                 decalage_bas=DECALAGE_BAS_TRANSITION_DRAGON)
 
     # ------------------------------------------------------------ phase 2
 
     # Grande traînée : 16 sprites au lieu de 10, le reste comme en phase 1
     # (portée, vitesse, espacement, immobilisation, boule de feu à la verticale).
-    GRANDE_TRAINEE = AttaqueDistance(sprites("dragon_trainee2", SPRITES_TRAINEE_DRAGON2),
-                                     sprites_diag_haut=sprites("dragon_trainee_diag2",
-                                                               SPRITES_TRAINEE_DRAGON2),
-                                     en_verticale=TIRS[1],
-                                     portee=PORTEE_TRAINEE_DRAGON, taille=TAILLE_TRAINEE_DRAGON,
-                                     vitesse=VITESSE_TRAINEE_DRAGON,
-                                     espacement=ESPACEMENT_TRAINEE_DRAGON,
-                                     immobilisation=IMMOBILISATION_TRAINEE_DRAGON,
-                                     poids=POIDS_TRAINEE_DRAGON2, orientable=False,
-                                     degats=DEGATS_TRAINEE_DRAGON2)
+    # replace() (module dataclasses) : une copie de TRAINEE où seuls les
+    # réglages nommés changent.
+    GRANDE_TRAINEE = replace(TRAINEE, sprites=sprites("dragon_trainee2", SPRITES_TRAINEE_DRAGON2),
+                             sprites_diag_haut=sprites("dragon_trainee_diag2", SPRITES_TRAINEE_DRAGON2),
+                             poids=POIDS_TRAINEE_DRAGON2, degats=DEGATS_TRAINEE_DRAGON2)
 
     # Colonne de feu : une AttaqueZone, exactement comme le sceau des mages.
     # Le dragon ne donne que ses réglages ; c'est l'étage qui la pose sous le
@@ -137,13 +134,13 @@ class Dragon(Monstre):
 
     # Au contact : explosion de feu (9 images de durées différentes, le coup
     # à l'image 5) et grand battement d'ailes.
-    EXPLOSION = AttaqueContact("dragon2", portee=PORTEE_EXPLOSION_DRAGON2,
-                               image_coup=IMAGE_COUP_EXPLOSION_DRAGON2,
+    EXPLOSION = AttaqueContact("dragon2", coups=coups_autour((IMAGE_COUP_EXPLOSION_DRAGON2,),
+                                                             PORTEE_EXPLOSION_DRAGON2),
                                durees=DUREES_EXPLOSION_DRAGON2,
                                poids=POIDS_EXPLOSION_DRAGON2, degats=DEGATS_EXPLOSION_DRAGON2)
-    GRAND_BATTEMENT = AttaqueContact("dragon_onde2", portee=PORTEE_ONDE_DRAGON2,
-                                     image_coup=IMAGE_COUP_ONDE_DRAGON2, poids=POIDS_ONDE_DRAGON2,
-                                     degats=DEGATS_ONDE_DRAGON2)
+    GRAND_BATTEMENT = AttaqueContact("dragon_onde2",
+                                     coups=coups_autour((IMAGE_COUP_ONDE_DRAGON2,), PORTEE_ONDE_DRAGON2),
+                                     poids=POIDS_ONDE_DRAGON2, degats=DEGATS_ONDE_DRAGON2)
 
     # Toutes ses attaques, par phase (= par type). On écrit la table
     # directement, sans passer par assembler_attaques.
@@ -159,8 +156,7 @@ class Dragon(Monstre):
         # La planche de la transition, préparée comme celle d'une attaque
         # (agrandie à son échelle, et son miroir pour quand il regarde à gauche).
         if puissance == 1:
-            droite = self.agrandir(images["contacts"][self.TRANSITION.animation])
-            self.planches_contact[self.TRANSITION] = (droite, miroir(droite))
+            self.planches_contact[self.TRANSITION] = self.deux_sens(images["contacts"][self.TRANSITION.animation])
 
     @property
     def pv_seuil(self):
@@ -185,8 +181,7 @@ class Dragon(Monstre):
         portera pas) et commence la transition, depuis la première image.
         Pas de clignotement rouge sur le pilier de magma."""
         self.en_transition = True
-        self.attaque_en_cours = self.TRANSITION
-        self.premiere_image()
+        self.commencer_attaque(self.TRANSITION)
         self.clignotement = 0.0
 
     def avancer_contact(self, dt, joueur, etage=None):

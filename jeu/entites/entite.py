@@ -1,13 +1,59 @@
 """Classes de base : Entite (une hitbox qui se dessine) et Personnage
 (une entité qui a des PV, se déplace en respectant les collisions, et peut
-avoir une attaque à distance)."""
+avoir une attaque à distance). Et trois petits outils partagés par le
+joueur, les monstres et les attaques : teinter, phase_coloree, dans_ellipse."""
 
 import pygame
 
-from config import VITESSE_REFERENCE
+from config import VITESSE_REFERENCE, DUREE_IMAGE_ANIMATION, AFFICHER_ZONES_CONTACT, COULEUR_ZONES_CONTACT
+
+
+def teinter(image, couleur):
+    """Copie de `image` teintée de `couleur` (clignotement rouge d'un coup
+    reçu, lueur violette d'un renfort).
+
+    fill() avec BLEND_RGB_MAX garde, pour chaque pixel et chaque canal
+    (rouge, vert, bleu), le plus grand des deux : le pixel ou `couleur`.
+    Avec (255, 0, 0), le rouge de tous les pixels monte au maximum, le vert
+    et le bleu ne changent pas : le dessin vire au rouge en gardant ses
+    ombres et ses reflets. « RGB » et pas « RGBA » : la transparence n'est
+    pas touchée, le fond autour du personnage reste invisible.
+    copy() : on ne modifie pas l'image d'origine, partagée par toute
+    l'animation."""
+    copie = image.copy()
+    copie.fill(couleur, special_flags=pygame.BLEND_RGB_MAX)
+    return copie
+
+
+def phase_coloree(reste, duree, periode):
+    """Vrai pendant les phases colorées d'un clignotement qui dure `duree`
+    secondes, dont il reste `reste` secondes (0 : fini).
+
+    Le temps déjà écoulé, divisé par la durée d'une phase (`periode`) et
+    arrondi vers le bas (int), numérote les phases : 0, 1, 2, 3… Les phases
+    paires (0, 2…) sont colorées, les impaires normales : % 2 donne le reste
+    de la division par 2 (0 = pair). La couleur apparaît donc TOUT DE SUITE
+    (phase 0). Sert au clignotement rouge (joueur et monstres) et à la lueur
+    violette des monstres renforcés."""
+    if reste == 0:
+        return False
+    return int((duree - reste) / periode) % 2 == 0
+
+
+def dans_ellipse(dx, dy, rx, ry):
+    """Vrai si le point décalé de (dx, dy) par rapport au centre d'une
+    ellipse de demi-axes rx, ry est dedans : (dx / rx)² + (dy / ry)² ≤ 1
+    (l'équation d'une ellipse, comme x² + y² ≤ 1 pour un disque). Sert aux
+    colonnes, aux os du squelette, aux techniques du joueur et au sceau de
+    soutien du mage."""
+    return (dx / rx) ** 2 + (dy / ry) ** 2 <= 1
 
 
 class Entite:
+    # Vrai pour ce qui vole (le dragon) : la lave ne l'arrête pas (voir bouger).
+    # Attribut de CLASSE : une espèce qui vole met VOLE = True dans sa classe.
+    VOLE = False
+
     def __init__(self, centre, largeur, hauteur, vitesse=0):
         # FRect = rectangle à coordonnées décimales (spécifique à pygame-ce).
         # Avec un Rect classique (entiers), un déplacement de 2,7 px serait
@@ -63,6 +109,12 @@ class Personnage(Entite):
         self.hauteur_tir = 0            # px : hauteur (au-dessus des pieds) d'où part le tir, pour l'image
         self.demi_corps = (0, 0)        # px : demi-largeur et demi-hauteur du dessin ; le projectile
                                         # reste invisible tant qu'il n'en est pas sorti
+        self.vers_gauche = False        # côté où il regarde (attaques, tirs, dessin)
+        # Attaque physique en cours (voir commencer_attaque) : la même mécanique
+        # pour le joueur et pour les monstres.
+        self.attaque_en_cours = None    # AttaqueContact jouée en ce moment, ou None
+        self.coup_en_cours = None       # numéro du coup actif (plage d'images)
+        self.touches = set()            # cibles déjà touchées par ce coup
 
     # --- Points de vie ---
 
@@ -82,6 +134,86 @@ class Personnage(Entite):
     def est_mort(self):
         return self.pv == 0
 
+    def devant(self):
+        """Vecteur « droit devant » sur le côté où il regarde : (1, 0) ou (-1, 0)."""
+        return pygame.Vector2(-1 if self.vers_gauche else 1, 0)
+
+    # --- Attaques physiques : UN SEUL code pour le joueur et tous les monstres ---
+
+    def commencer_attaque(self, attaque):
+        """Commence l'AttaqueContact `attaque` (voir attaques.py) : son animation
+        repart de la première image. Elle avance ensuite avec avancer_attaque."""
+        self.attaque_en_cours = attaque
+        self.coup_en_cours = None
+        self.touches = set()
+        self.premiere_image()
+
+    def nombre_images(self, attaque):
+        """Nombre d'images de l'animation de `attaque`. Le joueur et les monstres
+        ne rangent pas leurs planches au même endroit : chacun redéfinit cette méthode."""
+        return len(attaque.durees)
+
+    def avancer_attaque(self, dt, etage, cibles, obstacles=()):
+        """Une image de jeu de l'attaque en cours, dans cet ordre :
+          1. déplacement (la ruée) : pendant ses images, il avance du côté où il
+             regarde ; pendant l'image i, la part vitesses[i] / somme de la
+             distance. bouger() l'arrête contre les murs et les obstacles ;
+          2. l'animation avance (chaque image a sa durée) ; après la dernière,
+             l'attaque est finie : renvoie True ;
+          3. les coups : à chaque image de jeu où un coup est actif, les cibles
+             qui touchent sa zone prennent les dégâts (voir frapper).
+        cibles : ceux qu'elle peut blesser (les monstres pour le joueur, le
+        joueur pour un monstre)."""
+        attaque = self.attaque_en_cours
+        duree = attaque.durees[self.image_courante] if attaque.durees else DUREE_IMAGE_ANIMATION
+        mouvement = attaque.deplacement
+        if mouvement and mouvement.images[0] <= self.image_courante <= mouvement.images[1]:
+            part = mouvement.vitesses[self.image_courante - mouvement.images[0]] / sum(mouvement.vitesses)
+            vitesse = mouvement.distance * part / duree
+            self.bouger(self.devant() * vitesse * dt, etage, obstacles)
+        if self.image_suivante(dt, duree) and self.image_courante >= self.nombre_images(attaque):
+            self.attaque_en_cours = None
+            self.premiere_image()
+            return True
+        self.frapper(attaque, cibles)
+        return False
+
+    def frapper(self, attaque, cibles):
+        """Les cibles qui touchent la zone du coup actif prennent ses dégâts :
+        ceux de l'attaque + ceux de l'attaquant (self.degats), puis la cible
+        retire sa défense (recevoir_degats). La zone reste active pendant
+        plusieurs images du jeu : on garde les cibles déjà touchées dans un
+        ensemble (set), vidé à chaque nouveau coup. Un coup = au plus une fois
+        des dégâts par cible. L'effet de l'attaque (s'il y en a un) est appelé
+        pour chaque cible touchée ; s'il renvoie False (la cible a paré : dos
+        tourné au regard, bouclier), elle n'est pas comptée : on réessaie à
+        l'image suivante, tant que le coup dure. degats None : aucun dégât."""
+        coup = attaque.coup(self.image_courante)
+        if coup is None:
+            return
+        numero, zone = coup
+        if numero != self.coup_en_cours:
+            self.coup_en_cours = numero
+            self.touches = set()
+        for cible in cibles:
+            if cible in self.touches or not zone.touche(self.hitbox, self.vers_gauche,
+                                                        self.image_courante, cible.hitbox):
+                continue
+            if attaque.degats is not None:
+                cible.recevoir_degats(attaque.degats + self.degats, self)
+            if attaque.effet and attaque.effet(self, cible) is False:
+                continue                # parée : pas comptée
+            self.touches.add(cible)
+
+    def dessiner_zone_attaque(self, surface):
+        """Contour de la zone du coup actif (outil de réglage : AFFICHER_ZONES_CONTACT)."""
+        if not (AFFICHER_ZONES_CONTACT and self.attaque_en_cours):
+            return
+        coup = self.attaque_en_cours.coup(self.image_courante)
+        if coup:
+            coup[1].dessiner(surface, self.hitbox, self.vers_gauche, self.image_courante,
+                             COULEUR_ZONES_CONTACT)
+
     # --- Attaque à distance ---
 
     def equiper_tir(self, attaque, images):
@@ -91,14 +223,12 @@ class Personnage(Entite):
         attaque à ses images (une dataclass figée peut servir de clé)."""
         self.tirs[attaque] = attaque.preparer_images(images)
 
-    def tirer(self, direction, etage, attaque=None, degats=None):
+    def tirer(self, direction, etage, attaque=None):
         """Lance un projectile de l'`attaque` dans `direction` ; il est
         ajouté à l'étage, qui le fait avancer à chaque image (voir Jeu).
         attaque : une des AttaqueDistance du personnage ; sans précision, la
-        première qu'il a reçue (le joueur n'en a qu'une : le couteau).
-        Ses dégâts sont `degats` si on les donne (le joueur : dégâts du
-        couteau + les siens), sinon ceux du personnage : chaque sous-classe
-        doit donc avoir un attribut (ou une propriété) `degats`. Sans
+        première qu'il a reçue. Ses dégâts : ceux de l'attaque + ceux du
+        tireur (self.degats), comme pour les attaques physiques. Sans
         attaque à distance, rien ne se passe."""
         # Import ici, et pas en haut du fichier : projectile.py importe déjà
         # ce fichier (Projectile hérite d'Entite). Deux fichiers qui
@@ -111,8 +241,7 @@ class Personnage(Entite):
             return
         if attaque is None:
             attaque = next(iter(self.tirs))     # la première clé du dictionnaire
-        if degats is None:
-            degats = self.degats
+        degats = attaque.degats + self.degats
         planches = self.tirs[attaque][attaque.variante(direction)]   # selon la direction
         etage.projectiles.append(Projectile(self, direction, attaque,
                                             planches, degats, self.hauteur_tir,
@@ -144,11 +273,14 @@ class Personnage(Entite):
         On ignore les obstacles qu'on chevauche DÉJÀ avant de bouger (deux
         monstres apparus collés, par exemple) : sinon, la correction les
         téléporterait d'un côté à l'autre. separer_monstres les écarte.
+
+        La lave bloque ceux qui marchent, pas ceux qui volent (VOLE) :
+        murs_autour(..., lave=False) ne renvoie alors que la roche.
         """
         obstacles = [o for o in obstacles if not self.hitbox.colliderect(o)]
 
         self.hitbox.x += deplacement.x
-        for bloc in etage.murs_autour(self.hitbox) + obstacles:
+        for bloc in etage.murs_autour(self.hitbox, lave=not self.VOLE) + obstacles:
             if self.hitbox.colliderect(bloc):
                 if deplacement.x > 0:
                     self.hitbox.right = bloc.left   # on allait à droite
@@ -156,7 +288,7 @@ class Personnage(Entite):
                     self.hitbox.left = bloc.right   # on allait à gauche
 
         self.hitbox.y += deplacement.y
-        for bloc in etage.murs_autour(self.hitbox) + obstacles:
+        for bloc in etage.murs_autour(self.hitbox, lave=not self.VOLE) + obstacles:
             if self.hitbox.colliderect(bloc):
                 if deplacement.y > 0:
                     self.hitbox.bottom = bloc.top   # on descendait

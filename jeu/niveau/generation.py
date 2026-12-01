@@ -8,8 +8,9 @@ nombres. On peut donc le tester sans ouvrir de fenêtre.
   2. nettoyer      : on retire murs trop fins, passages trop étroits, sol isolé ;
   3. on place l'escalier (collé à un mur, voir sorties.py), les monstres
      et les décors.
-Aux étages suivants, un bloc de roche est posé derrière le point d'arrivée
-du joueur : la porte d'où il sort y est creusée (voir sorties.mur_derriere).
+Aux étages suivants, le point d'arrivée du joueur est reculé jusqu'au mur
+qui est derrière lui, et la porte d'où il sort est creusée dans ce mur
+(voir poser_porte et sorties.adosser_porte).
 
 Les distances de config.py sont en PIXELS (largeur d'un couloir, écart
 entre monstres…) : elles ne dépendent pas de la taille des cases. On les
@@ -17,6 +18,7 @@ convertit ici en nombre de cases avec en_cases().
 """
 
 import math
+from itertools import chain
 
 from config import (MUR, SOL, ESCALIER, TAILLE_CASE, MARGE_BORD, SOL_MIN,
                     SOL_MAX, LARGEUR_PASSAGE_MIN, EPAISSEUR_MUR_MIN,
@@ -27,7 +29,8 @@ from config import (MUR, SOL, ESCALIER, TAILLE_CASE, MARGE_BORD, SOL_MIN,
 from jeu.niveau.grille import (VOISINES_4, cases_libres, entouree_de_sol,
                                parcours_en_largeur)
 from jeu.niveau.sorties import (choisir_escalier, mur_derriere, recaler_depart, choisir_sens_sortie,
-                                encastrer_porte)
+                                adosser_porte, porte_possible, est_roche, PORTE_POUR_SENS,
+                                RAYON_PORTE_MAX)
 
 
 def en_cases(pixels):
@@ -71,14 +74,15 @@ def ouverture(grille, valeur, cote):
     Avec valeur=MUR : plus aucun mur plus fin que `cote`.
     (En traitement d'image, on appelle ça une « ouverture morphologique ».)
     Renvoie le nombre de cases changées.
+    La liste des cases du carré n'est construite que s'il est bon (la plupart
+    des carrés ne le sont pas) : c'est nettement plus rapide.
     """
     hauteur, largeur = len(grille), len(grille[0])
     gardees = set()
     for y in range(MARGE_BORD, hauteur - MARGE_BORD - cote + 1):
         for x in range(MARGE_BORD, largeur - MARGE_BORD - cote + 1):
-            carre = [(x + i, y + j) for j in range(cote) for i in range(cote)]
-            if all(grille[cy][cx] == valeur for cx, cy in carre):
-                gardees.update(carre)
+            if all(grille[y + j][x + i] == valeur for j in range(cote) for i in range(cote)):
+                gardees.update((x + i, y + j) for j in range(cote) for i in range(cote))
     autre = SOL if valeur == MUR else MUR
     changees = 0
     for x, y in cases_interieures(largeur, hauteur):
@@ -143,7 +147,7 @@ def nettoyer(grille, depart):
 
 # --- Création de la caverne ---
 
-def poser_massifs(largeur, hauteur, rng, depart, roche_imposee=()):
+def poser_massifs(largeur, hauteur, rng, depart):
     """Part d'une zone jouable entièrement libre et y pose des massifs de
     roche, jusqu'à descendre un peu sous SOL_MAX.
 
@@ -153,17 +157,11 @@ def poser_massifs(largeur, hauteur, rng, depart, roche_imposee=()):
     irréguliers), les autres d'un point au hasard (îlots).
     Un massif est REFUSÉ s'il couperait la zone en morceaux, ou s'il
     toucherait la zone libre autour du départ.
-    `roche_imposee` : cases mises en roche avant tout le reste (le bloc où
-    sera creusée la porte d'arrivée). Elles ne comptent pas dans la zone
-    libre du départ, même si elles sont dedans.
     """
     grille = [[MUR] * largeur for _ in range(hauteur)]
     interieur = cases_interieures(largeur, hauteur)
     for x, y in interieur:
         grille[y][x] = SOL
-    for x, y in roche_imposee:
-        if 0 <= x < largeur and 0 <= y < hauteur:
-            grille[y][x] = MUR
 
     xmin, ymin = MARGE_BORD, MARGE_BORD
     # Zone autour du départ qui doit rester libre (sa partie dans la zone jouable).
@@ -171,8 +169,7 @@ def poser_massifs(largeur, hauteur, rng, depart, roche_imposee=()):
     zone_depart = [(depart[0] + i, depart[1] + j)
                    for j in range(-RAYON_DEPART, RAYON_DEPART + 1)
                    for i in range(-RAYON_DEPART, RAYON_DEPART + 1)
-                   if (depart[0] + i, depart[1] + j) in dans_interieur
-                   and (depart[0] + i, depart[1] + j) not in roche_imposee]
+                   if (depart[0] + i, depart[1] + j) in dans_interieur]
     nb_sol = sum(grille[y][x] == SOL for x, y in interieur)
     objectif = (SOL_MAX - 0.02) * len(interieur)   # le nettoyage en retirera un peu
 
@@ -215,7 +212,7 @@ def poser_massifs(largeur, hauteur, rng, depart, roche_imposee=()):
     return grille
 
 
-def creer_caverne(largeur, hauteur, rng, depart=None, roche_imposee=()):
+def creer_caverne(largeur, hauteur, rng, depart=None):
     """Crée la grille d'un étage : massifs de roche, puis nettoyage.
 
     Si la proportion de sol finale sort de [SOL_MIN, SOL_MAX], on recommence
@@ -227,7 +224,7 @@ def creer_caverne(largeur, hauteur, rng, depart=None, roche_imposee=()):
     if depart is None:
         depart = (largeur // 2, hauteur // 2)
     for _ in range(ESSAIS_MAX):
-        grille = poser_massifs(largeur, hauteur, rng, depart, roche_imposee)
+        grille = poser_massifs(largeur, hauteur, rng, depart)
         stable = nettoyer(grille, depart)
         if stable and SOL_MIN <= proportion_sol(grille) <= SOL_MAX:
             break
@@ -235,6 +232,65 @@ def creer_caverne(largeur, hauteur, rng, depart=None, roche_imposee=()):
 
 
 # --- Placement des éléments ---
+
+def poser_porte(grille, depart, sens):
+    """Place la porte d'arrivée dans un vrai mur, une fois la caverne créée.
+    Renvoie (case de départ, sens de sortie) ; la grille est modifiée sur place.
+
+    Avant, on posait un bloc de roche derrière le joueur AVANT de créer la
+    caverne, et la caverne se construisait autour : le bloc restait souvent
+    seul au milieu du sol, ou collé au mur en faisant une bosse. Maintenant,
+    on crée d'abord la caverne, puis on cherche le mur derrière le joueur
+    (adosser_porte) et on y pose le bloc de la porte.
+
+    1er choix : le mur droit derrière lui, dans le sens voulu (il sort de la
+    porte dans le sens où il a pris l'escalier). S'il n'y en a pas assez près
+    (grande salle), on prend la place de porte la plus proche, dans n'importe
+    quel sens (portes_proches). Après avoir posé le bloc, on renettoie la
+    grille (un petit creux de sol entre le bloc et un mur irrégulier est
+    rebouché) ; un essai est refusé si ce nettoyage recouvre le départ.
+    Repli, s'il n'y a aucune place à moins de RAYON_PORTE_MAX cases : le bloc
+    est posé tel quel derrière le joueur (l'ancien comportement, jamais vu au test)."""
+    derriere = adosser_porte(grille, depart, sens)
+    premier = [(derriere, sens)] if derriere else []
+    # chain enchaîne les deux suites. portes_proches est un générateur (yield) :
+    # son parcours n'est fait que si le 1er choix échoue.
+    for nouveau, s in chain(premier, portes_proches(grille, depart, sens)):
+        essai = [ligne[:] for ligne in grille]       # copie, au cas où on refuse
+        poser_roche(essai, mur_derriere(nouveau, s))
+        nettoyer(essai, nouveau)
+        x, y = nouveau
+        if essai[y][x] != MUR:
+            grille[:] = essai                        # grille[:] : remplace le CONTENU de la liste
+            return nouveau, s
+    poser_roche(grille, mur_derriere(depart, sens))
+    nettoyer(grille, depart)
+    return depart, sens
+
+
+def portes_proches(grille, depart, sens):
+    """Toutes les places de porte (case, sens) à au plus RAYON_PORTE_MAX
+    cases de chemin du départ, de la plus proche à la plus lointaine. À
+    distance égale, le sens voulu passe en premier.
+    Le parcours en largeur donne la distance de chaque case de sol au départ ;
+    on trie les cases par distance et on teste les 4 sens sur chacune.
+    C'est un générateur : chaque place est donnée (yield) dès qu'elle est
+    trouvée, et le calcul s'arrête dès que poser_porte en accepte une."""
+    sol = set(cases_libres(grille))
+    distances = parcours_en_largeur(depart, sol, VOISINES_4, RAYON_PORTE_MAX)
+    ordre = [sens] + [s for s in PORTE_POUR_SENS if s != sens]
+    for case in sorted(distances, key=distances.get):
+        for s in ordre:
+            if porte_possible(grille, case, s):
+                yield case, s
+
+
+def poser_roche(grille, cases):
+    """Met de la roche sur les cases données qui sont dans la grille."""
+    for x, y in cases:
+        if not est_roche(grille, x, y):         # dans la grille, et pas déjà de la roche
+            grille[y][x] = MUR
+
 
 def ecart_cases(a, b):
     """Écart entre deux cases, diagonales comprises : 1 = voisines."""
@@ -272,8 +328,8 @@ def generer_etage(largeur, hauteur, rng, depart=None, arrivee=None):
     case de l'escalier de l'étage du dessus (on « descend » sur place).
     arrivee : sens de marche du joueur quand il a pris cet escalier ("dos",
     "face", "droite", "gauche"), ou None au 1er étage. Il sortira d'une
-    porte en marchant dans ce même sens : on pose derrière lui le bloc de
-    roche où elle est creusée.
+    porte en marchant dans ce même sens (si possible), creusée dans le mur
+    qui est derrière lui (voir poser_porte).
 
     Renvoie un dictionnaire :
       grille          : liste de listes de MUR / SOL / ESCALIER
@@ -284,15 +340,15 @@ def generer_etage(largeur, hauteur, rng, depart=None, arrivee=None):
       cases_decors    : liste des cases où poser un petit élément de décor
       sens_sortie     : sens dans lequel il sort de la porte (None au 1er étage)
     """
-    roche = ()
     if depart and arrivee:
-        # Sens de sortie (le même qu'à l'entrée, sauf vers le bord le plus
-        # proche), puis porte encastrée dans le bord s'il est proche derrière.
+        # Sens de sortie voulu : le même qu'à l'entrée, sauf vers le bord le plus proche.
         arrivee = choisir_sens_sortie(depart, arrivee, largeur, hauteur, MARGE_BORD)
         depart = recaler_depart(depart, arrivee, largeur, hauteur, MARGE_BORD, PASSAGE)
-        depart = encastrer_porte(depart, arrivee, largeur, hauteur, MARGE_BORD)
-        roche = mur_derriere(depart, arrivee)
-    grille, depart = creer_caverne(largeur, hauteur, rng, depart, roche)
+    grille, depart = creer_caverne(largeur, hauteur, rng, depart)
+    if depart and arrivee:
+        # La caverne existe : on recule le joueur jusqu'au mur derrière lui
+        # et on y creuse la porte.
+        depart, arrivee = poser_porte(grille, depart, arrivee)
     # Parcours limité au sol VRAIMENT accessible (voir zone_accessible).
     # Normalement, le nettoyage a déjà rebouché tout le reste ; mais si
     # creer_caverne a dû garder une grille pas tout à fait stable, cette

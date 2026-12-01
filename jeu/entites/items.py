@@ -1,7 +1,9 @@
 """Objets posés au sol (potions, couteaux) et le loot des monstres.
 
 Item           un objet au sol, animé, que le joueur ramasse en marchant dessus
-├── Potion     rend des PV ; petite, moyenne ou grande
+├── Fiole          ce qui est commun aux deux sortes de potions
+│   ├── Potion     rend des PV ; petite, moyenne ou grande (fiole verte)
+│   └── PotionMana rend des PM ; petite, moyenne ou grande (fiole bleue)
 └── Couteaux   un tas de couteaux, ajoutés à ceux que le joueur a en poche
 
 Chaque sorte d'objet redéfinit appliquer(joueur) : c'est du polymorphisme.
@@ -9,7 +11,7 @@ Jeu ne sait pas quel objet le joueur touche, il appelle appliquer() et
 chaque objet fait son effet.
 """
 
-from config import (DUREE_IMAGE_ANIMATION, SOIN_POTIONS, HITBOX_POTION,
+from config import (DUREE_IMAGE_ANIMATION, HITBOX_POTION, PROBA_FIOLE_MANA,
                     COUTEAUX_LOOT, HITBOX_COUTEAUX,
                     CLIGNOTEMENT_LENT, CLIGNOTEMENT_RAPIDE, DUREE_VIE_ITEM,
                     DUREE_TEMPS_CLIGNOTEMENT,
@@ -21,8 +23,7 @@ class Item(Entite):
     def __init__(self, centre, images, largeur, hauteur):
         super().__init__(centre, largeur, hauteur)   # vitesse 0 : il ne bouge pas
         self.images = images
-        self.image_courante = 0
-        self.temps_image = 0.0
+        self.premiere_image()
         self.age = 0.0              # secondes depuis son apparition
 
     def appliquer(self, joueur):
@@ -67,20 +68,63 @@ class Item(Entite):
         surface.blit(image, image.get_rect(center=self.hitbox.center))
 
 
-class Potion(Item):
+class Fiole(Item):
+    """Une potion au sol. Les deux sortes (vie, mana) marchent pareil : seuls
+    changent SORTE ("vie" ou "mana", ce que le joueur comprend) et
+    CLE_IMAGES (où sont ses images). Les sous-classes ne font que choisir
+    ces deux valeurs : tout le comportement est écrit une seule fois ici."""
+    SORTE = None
+    CLE_IMAGES = None
+
     def __init__(self, centre, images, taille):
         """taille : "petite", "moyenne" ou "grande"."""
-        super().__init__(centre, images["potions"][taille], *HITBOX_POTION)
+        self.images_tailles = images[self.CLE_IMAGES]   # les 3 tailles, pour changer de taille
+        super().__init__(centre, self.images_tailles[taille], *HITBOX_POTION)
         self.taille = taille
-        self.soin = SOIN_POTIONS[taille]
 
     def appliquer(self, joueur):
-        """Rend des PV au joueur. S'il a déjà tous ses PV, la potion reste
-        au sol : il pourra revenir la prendre plus tard."""
-        if joueur.pv >= joueur.pv_max:
-            return False
-        joueur.soigner(self.soin)
-        return True
+        """1) S'il manque des PV (ou des PM), le joueur la boit tout de suite.
+        2) Sinon, elle va dans sa réserve s'il reste de la place.
+        3) Réserve pleine : si elle est plus grande que la plus petite de la
+           réserve, elles s'échangent. La fiole au sol ne disparaît pas : elle
+           DEVIENT la petite que le joueur laisse tomber (même place, comme un
+           nouveau loot qui recommence à vieillir).
+        4) Sinon elle reste au sol, comme avant."""
+        if not joueur.jauge_pleine(self.SORTE):
+            joueur.boire(self.SORTE, self.taille)
+            return True
+        rangee, lachee = joueur.ranger_potion(self.SORTE, self.taille)
+        if lachee:
+            self.devenir(lachee)
+            return False            # elle reste au sol, mais c'est maintenant la petite
+        return rangee
+
+    def devenir(self, taille):
+        """Change de taille et repart comme un objet tout neuf (âge 0 : elle
+        ne clignote plus et a de nouveau DUREE_VIE_ITEM secondes)."""
+        self.taille = taille
+        self.images = self.images_tailles[taille]
+        self.premiere_image()
+        self.age = 0.0
+
+
+class Potion(Fiole):
+    SORTE = "vie"
+    CLE_IMAGES = "potions"
+
+
+class PotionMana(Fiole):
+    SORTE = "mana"
+    CLE_IMAGES = "potions_mana"
+
+
+def fiole(centre, images, taille, rng):
+    """Une fiole au hasard : de mana avec la probabilité PROBA_FIOLE_MANA,
+    sinon de vie. rng.random() donne un nombre entre 0 et 1 : il est sous 0,5
+    une fois sur deux."""
+    if rng.random() < PROBA_FIOLE_MANA:
+        return PotionMana(centre, images, taille)
+    return Potion(centre, images, taille)
 
 
 class Couteaux(Item):
@@ -105,6 +149,7 @@ def loot(monstre, images, rng, etage):
       nombre  1 ou 2 au hasard     | 2
       couteaux 1-3    | 3-6  | 6-10 | 10
       XP = 2 × C × T (de 2 à 24 ; le dragon, 4 × 1, donne 8)
+    Chaque potion est, au hasard, une fiole de vie ou de mana (PROBA_FIOLE_MANA).
     Les potions tombent là où le monstre est mort ; s'il y en a deux, elles
     sont un peu écartées l'une de l'autre. Le tas de couteaux tombe juste
     en dessous. Un objet qui toucherait un mur est remis sous le monstre.
@@ -125,7 +170,7 @@ def loot(monstre, images, rng, etage):
 
     x, y = monstre.hitbox.center
     decalages = [0] if nombre == 1 else [-12, 12]
-    objets = [Potion((x + dx, y), images, taille) for dx in decalages]
+    objets = [fiole((x + dx, y), images, taille, rng) for dx in decalages]
     objets.append(Couteaux((x, y + 16), images, nombre_couteaux))
     for objet in objets:
         if etage.murs_autour(objet.hitbox):         # il toucherait la roche

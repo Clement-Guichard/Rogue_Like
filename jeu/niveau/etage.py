@@ -22,7 +22,7 @@ import pygame
 from config import (TAILLE_CASE, TAILLE_BLOC, MUR, COULEUR_SOL, TEINTE_SORTIE_FERMEE,
                     PROBA_VEINE_OR, NB_ETAGES, MARGE_MURS, ECHELLE_JOUEUR, HITBOX_JOUEUR,
                     DUREES_DISPARITION, DUREES_APPARITION, INTERVALLE_COLONNES,
-                    BONUS_MAX_SOUTIEN_MAGE, LAVE, SOL, DUREE_IMAGE_LAVE, COULEUR_FOND_LAVE,
+                    LAVE, SOL, DUREE_IMAGE_LAVE, COULEUR_FOND_LAVE,
                     DUREE_EVAPORATION, FONDU_CASE_LAVE, COULEUR_LAVE_REFROIDIE, PROBA_VAPEUR,
                     DUREE_VAPEUR, MONTEE_VAPEUR, RAYONS_VAPEUR, COULEUR_VAPEUR, OPACITE_VAPEUR)
 from jeu.entites.monstres import Dragon
@@ -62,7 +62,7 @@ class Etage:
         étage, ou touche R de test sans animation) : il sortira d'une porte
         en marchant dans ce sens."""
         self.numero = numero
-        self.largeur = largeur      # en cases (dépend de l'écran du joueur)
+        self.largeur = largeur      # en cases (LARGEUR_ETAGE ; salle du dragon : taille de la fenêtre)
         self.hauteur = hauteur
 
         # Le dernier étage est toujours la salle du dragon (arene.py) : grande,
@@ -108,7 +108,7 @@ class Etage:
         self.calculer_praticables()
 
         # Le décor ne change jamais pendant l'étage : on le dessine UNE fois
-        # dans une image de la taille de l'écran, au lieu de redessiner les
+        # dans une image de la taille de l'étage, au lieu de redessiner les
         # milliers de cases à chaque image du jeu.
         self.fond = self.creer_fond(images, rng, donnees["cases_decors"])
         if self.porte:
@@ -168,36 +168,6 @@ class Etage:
         # première, puis joue toute son animation.
         return (repetitions - 1) * INTERVALLE_COLONNES + sum(d for _, d in sprite.sequence)
 
-    def buff_de_zone(self, zone, soin, degats_bonus):
-        """Sort de soutien : renforce les monstres qui sont dans la zone.
-
-        zone         : (centre, (rx, ry)), une ellipse au sol, en px de l'écran ;
-                       un monstre est dedans si le centre de sa hitbox y est ;
-        soin         : part de ses PV max rendue à chacun (0.5 = la moitié),
-                       sans dépasser le maximum (voir Personnage.soigner) ;
-        degats_bonus : ajouté à ses dégâts propres, pour le reste de sa vie
-                       (ils s'ajoutent aux dégâts de chacune de ses attaques),
-                       sans dépasser BONUS_MAX_SOUTIEN_MAGE (5) au total.
-
-        L'animation est jouée par le monstre qui lance le sort (le mage) ;
-        l'étage applique l'effet, car c'est lui qui a la liste des monstres.
-        Renvoie la liste des monstres renforcés."""
-        (cx, cy), (rx, ry) = zone
-        touches = []
-        for monstre in self.monstres:
-            dx = (monstre.hitbox.centerx - cx) / rx
-            dy = (monstre.hitbox.centery - cy) / ry
-            if dx * dx + dy * dy <= 1:          # dans l'ellipse (comme Colonne.contient)
-                monstre.soigner(round(monstre.pv_max * soin))
-                # Dégâts propres de départ (3e valeur de sa fiche STATS) + le
-                # bonus maximal : on ne va jamais au-delà, même avec plusieurs
-                # mages qui le renforcent l'un après l'autre.
-                plafond = monstre.STATS[monstre.puissance][2] + BONUS_MAX_SOUTIEN_MAGE
-                monstre.degats = min(monstre.degats + degats_bonus, plafond)
-                touches.append(monstre)
-                monstre.briller_renfort()       # lueur violette : on voit qui est renforcé
-        return touches
-
     # --- Salle du dragon : la lave ---
 
     def calculer_praticables(self):
@@ -209,12 +179,14 @@ class Etage:
         `vue` : la même chose, mais la lave compte comme du sol, car elle ne
         cache rien. Elle sert à savoir si un monstre VOIT le joueur (le dragon
         qui pose une colonne de feu de l'autre côté de la lave). Sans lave,
-        vue et praticables sont identiques. Recalculées quand la lave s'évapore."""
-        marche = sans_lave(self.grille)
-        self.praticables = {(x, y) for y in range(self.hauteur) for x in range(self.largeur)
-                            if entouree_de_sol(marche, (x, y), 1)}
-        self.vue = {(x, y) for y in range(self.hauteur) for x in range(self.largeur)
-                    if entouree_de_sol(self.grille, (x, y), 1)}
+        vue et praticables sont identiques (on ne calcule alors qu'un ensemble).
+        Recalculées quand la lave s'évapore."""
+        def entourees(grille):
+            return {(x, y) for y in range(self.hauteur) for x in range(self.largeur)
+                    if entouree_de_sol(grille, (x, y), 1)}
+        self.vue = entourees(self.grille)
+        a_de_la_lave = any(LAVE in ligne for ligne in self.grille)
+        self.praticables = entourees(sans_lave(self.grille)) if a_de_la_lave else self.vue
 
     def preparer_lave(self, images, cases_lave):
         """Images de la lave, préparées une fois (rien sans lave).
@@ -488,7 +460,8 @@ class Etage:
         if sens in ("droite", "gauche"):
             joueur.vers_gauche = sens == "gauche"
         joueur.image_courante = 0
-        joueur.en_attaque = joueur.en_lancer = joueur.protege = False
+        joueur.attaque_en_cours = None
+        joueur.en_lancer = joueur.protege = False
         self.commencer_animation(joueur, "apparition", sens)
 
     def avancer_animation(self, dt):

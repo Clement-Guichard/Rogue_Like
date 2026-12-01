@@ -1,11 +1,18 @@
 """Constantes du jeu, regroupées ici pour être modifiées à un seul endroit."""
 
 # --- Fenêtre et grille ---
-# La fenêtre occupe PART_ECRAN de l'écran du joueur ; le nombre de cases en
-# découle (calculé au lancement, dans Jeu). Plus l'écran est grand, plus
-# les étages sont grands.
+# La fenêtre occupe PART_ECRAN de l'écran du joueur (calculé au lancement,
+# dans Jeu). Elle ne montre qu'une partie de l'étage : la « vue », centrée
+# sur le joueur, qui le suit quand il se déplace.
 PART_ECRAN = 0.9
 TAILLE_CASE = 15          # côté d'une case, en pixels, indépendant des sprites
+# Taille RÉELLE d'un étage, en pixels (multiples de TAILLE_CASE : 150 × 83
+# cases). Elle ne dépend plus de l'écran. L'étage est généré en entier dès sa
+# création ; seul l'affichage se limite à la vue.
+# La salle du dragon (dernier étage) garde la taille de la fenêtre : elle
+# s'affiche en entier, la vue ne bouge pas.
+LARGEUR_ETAGE = 2250
+HAUTEUR_ETAGE = 1245
 
 # --- Sprites ---
 # Les images du pack sont agrandies d'un facteur ENTIER (2) : avec 1,6 par
@@ -36,7 +43,14 @@ ECHELLE_JOUEUR = 1            # sprites du chevalier déjà à leur taille (≈ 
 HAUTEUR_CASQUE = 8            # px du sprite
 VITESSE_JOUEUR = 1            # la référence
 PV_JOUEUR = 100
-JOUEUR_INVINCIBLE = True      # en développement : les PV baissent mais le joueur ne meurt pas
+# Points de magie (PM) : fonctionnent comme les PV. Chaque technique coûte
+# des PM (COUTS_PM_TECHNIQUES, plus bas) ; sans assez de PM, elle ne part pas.
+# On en regagne avec les fioles de mana (MANA_POTIONS).
+PM_JOUEUR = 100
+JOUEUR_INVINCIBLE = False     # True : immortel dès le début de chaque partie (sinon : touche M pendant la partie)
+DUREE_IMAGE_MORT_JOUEUR = 0.1 # s par image de la mort du joueur (16 images : 1,6 s)
+COULEUR_IMMORTEL = (120, 220, 255)  # texte « IMMORTEL (test) » sous les barres
+COULEUR_MORT = (200, 60, 60)  # titre de l'écran « Vous êtes mort »
 
 XP_MAX = 200                  # l'XP du joueur ne dépasse pas cette valeur
 # Armure du chevalier selon son XP (avec le couteau lancé assorti) :
@@ -91,6 +105,18 @@ CT_POTION_MOYENNE = 4
 CT_POTION_GRANDE = 8
 CT_DEUX_POTIONS = 12
 SOIN_POTIONS = {"petite": 10, "moyenne": 25, "grande": 50}   # PV rendus (valeurs provisoires)
+# Chaque fiole qui tombe est une fiole de mana (bleue) avec cette probabilité,
+# sinon une fiole de vie (verte). Le nombre et la taille des fioles ne changent pas.
+PROBA_FIOLE_MANA = 0.5
+MANA_POTIONS = {"petite": 10, "moyenne": 25, "grande": 50}   # PM rendus (valeurs provisoires)
+# Réserve de potions (01/12) : une fiole ramassée est bue tout de suite s'il
+# manque des PV (vie) ou des PM (mana), quelle que soit sa taille ; si la
+# jauge est pleine, elle va dans la réserve (RESERVE_POTIONS_MAX par sorte :
+# 5 de vie ET 5 de mana). Réserve pleine : une fiole plus grande que la plus
+# petite de la réserve prend sa place, et la petite retombe au sol.
+# On boit une fiole de la réserve avec D (vie) ou F (mana) : voir Jeu.
+TAILLES_POTIONS = ("petite", "moyenne", "grande")   # de la plus petite à la plus grande
+RESERVE_POTIONS_MAX = 5
 HITBOX_POTION = (40, 40)      # px à l'écran : zone où le joueur la ramasse (centrée sur la potion)
 COUTEAUX_LOOT = {"petite": (1, 3), "moyenne": (3, 6), "grande": (6, 10)}   # (min, max) par tas
 HITBOX_COUTEAUX = (40, 40)    # px à l'écran : zone de ramassage d'un tas de couteaux
@@ -106,8 +132,9 @@ ECHELLE_COUTEAUX = 1
 ECHELLE_ICONE_COUTEAU = 2     # icône du compteur dans l'interface : 40 × 14 px
 
 # --- Coup d'épée du joueur (touche A) ---
-# Réglés par Clément le 27/11 (avant : 7 dégâts, 0,08 s par image).
-DEGATS_EPEE = 9               # dégâts de l'arme, auxquels s'ajoutent ceux du joueur
+# Réglés par Clément le 27/11 (0,08 → 0,15 s par image) ; dégâts remis à 7 le 30/11
+# (document « Attaques des monstres » : le coup normal ne doit pas dépasser les techniques).
+DEGATS_EPEE = 7               # dégâts de l'arme, auxquels s'ajoutent ceux du joueur
 DUREE_IMAGE_ATTAQUE = 0.15    # s par image : le coup dure 4 × 0,15 = 0,6 s
 IMAGES_FRAPPE = (2, 3)        # images du coup où l'épée est devant lui (numérotées à partir de 0)
 # Zone de frappe : un rectangle devant le joueur, mesuré depuis le milieu de
@@ -117,7 +144,36 @@ IMAGES_FRAPPE = (2, 3)        # images du coup où l'épée est devant lui (num�
 PORTEE_EPEE = 45              # px : de l'axe du joueur jusqu'au bout de la zone
 ZONE_EPEE_HAUT = 60           # px : la zone monte jusqu'à 60 px au-dessus de ses pieds
 ZONE_EPEE_BAS = 25            # px : et descend jusqu'à 25 px en dessous
-AFFICHER_ZONE_EPEE = False    # True pour voir le contour de la zone de frappe (réglages)
+
+# --- Techniques au contact du joueur (A + 1 à 4 ; voir jeu/entites/techniques.py) ---
+# A maintenue + un chiffre (rangée du haut ou pavé numérique). Les tirs spéciaux
+# utiliseront S + chiffre (pas encore branchés).
+# Attaques spéciales à l'épée (sprites du 30/11, Armure_normale/AtaquesContact/AtkContactSpé1..4).
+# Chacune coûte des PM (COUTS_PM_TECHNIQUES), sans recharge. Chaque COUP (instance de dégâts) inflige DEGATS_TECHNIQUES[technique] + les
+# dégâts du joueur, comme l'épée ; un monstre est touché au plus une fois par coup.
+# Dégâts de chaque COUP, par technique (document « Attaques des monstres » de Clément, 30/11) :
+# lame de lumière 25 (1 coup), tourbillon 10 (2 coups), ruée 14 (1 coup), éclairs 9 (4 coups).
+DEGATS_TECHNIQUES = {"lame": 25, "tourbillon": 10, "ruee": 14, "eclairs": 9}
+# PM dépensés à chaque lancement (une valeur par technique ; 10 partout pour l'instant).
+COUTS_PM_TECHNIQUES = {"lame": 10, "tourbillon": 10, "ruee": 10, "eclairs": 10}
+# Zones mesurées sur les planches (Claude outputs/attaques_contact_speciales/mesurer_zones.py),
+# avec la règle de l'épée : la zone suit le dessin et descend ZONE_TECHNIQUE_BAS px
+# sous les pieds (les hitbox des monstres sont à leurs pieds).
+ZONE_TECHNIQUE_BAS = 25
+# Lame de lumière (1 coup, images 13-14) : rectangle devant lui.
+PORTEE_LAME = 160             # px : de son axe au bout du croissant (épée normale : 45)
+HAUT_LAME = 175               # px au-dessus de ses pieds (haut du croissant)
+# Tourbillon (2 coups : un par tour) : ellipse au sol centrée sur ses pieds.
+RAYON_TOURBILLON = (90, 40)   # px : demi-largeur (bout de la lame), demi-hauteur (cercle vu en perspective)
+# Ruée offensive (1 coup, pendant la ruée) : rectangle devant lui, qui avance avec lui.
+PORTEE_RUEE = 92              # px : de son axe à l'onde d'air devant la pointe
+HAUT_RUEE = 45                # px au-dessus de ses pieds
+DISTANCE_RUEE = 180           # px parcourus (arrêtée par les murs et les monstres)
+VITESSES_RUEE = (1, 1, 0.9, 0.7, 0.45, 0.2)   # part de la distance pour chaque image de ruée (3 à 8)
+# Déchaînement d'éclairs (4 coups : un par quart de seconde de tempête) : ellipse au sol.
+RAYON_ECLAIRS = (95, 43)      # px : la lueur au sol où tombent les éclairs (rayon 95, aplati × 0,45)
+# True : contour de la zone de chaque coup physique (joueur ET monstres), pour les réglages.
+AFFICHER_ZONES_CONTACT = False
 
 # --- Couteaux du joueur (touche S) : son attaque à distance ---
 # Un couteau lancé est un projectile, comme ceux des monstres (AttaqueDistance).
@@ -135,8 +191,8 @@ DUREE_IMAGE_LANCER = 0.15     # s par image : un couteau toutes les 0,3 s
 # Chaque espèce a une CLASSE (1 à 4) et plusieurs TYPES (1 à 4, appelés
 # « puissance » dans le code). Pour chaque type, STATS_… donne :
 #   (PV, défense, dégâts propres, vitesse, rythme)
-# La vitesse est relative au joueur (1). La défense est enregistrée mais ne
-# sert pas encore : elle sera utilisée par le combat (étape 4).
+# La vitesse est relative au joueur (1). La défense est retirée de chaque
+# coup reçu (voir Personnage.recevoir_degats).
 # Rythme : secondes entre deux attaques du monstre (contact, tir ou sceau :
 # une seule recharge pour toutes).
 # Dégâts : chaque ATTAQUE a les siens (DEGATS_… dans la section de l'espèce,
@@ -157,7 +213,7 @@ DUREE_IMAGE_LANCER = 0.15     # s par image : un couteau toutes les 0,3 s
 MARGE_ABANDON = 250           # px : écart entre détection et abandon de la poursuite
 DELAI_CARTE_CHEMINS = 0.15    # s entre deux calculs de la carte des distances
 DUREE_IMAGE_ANIMATION = 0.15  # s par image d'animation
-PORTEE_MONSTRES = 20          # px : portée par défaut d'une attaque au contact (voir AttaqueContact)
+PORTEE_MONSTRES = 20          # px : portée par défaut d'une attaque au contact d'un monstre (voir coups_autour)
 # Monstres « à distance » (qui n'ont QUE des attaques à distance : basilic,
 # fantôme) : ils ne viennent pas au contact, ils se placent à cette distance
 # du joueur (de centre à centre), dans un des 8 axes de tir.
@@ -237,30 +293,21 @@ PORTEE_TIR_BASILIC = 450   # px : distance parcourue par son projectile
 TAILLES_TIR_BASILIC = {1: 1, 2: 1.5, 3: 2}   # type: taille du projectile (1 = naturelle : image 36 px, hitbox 12 × 12)
 SPRITES_TIR_BASILIC = {1: 1, 2: 1, 3: 1}   # type: nombre de sprites (tête + rémanence)
 VITESSES_TIR_BASILIC = {1: 400 / VITESSE_REFERENCE, 2: 400 / VITESSE_REFERENCE, 3: 1.5}   # type: vitesse du projectile (400, 400 et 337 px/s)
-POIDS_TIR_BASILIC = 1   # un seul tir pour tous les types (le sceau du 3 a été retiré le 28/11 : réservé aux mages)
-# Sceau écarlate (Basilisk3/Basilisk3_Sceau.png, 17 images de 48 × 96) : PLUS UTILISÉ par le
-# basilic depuis le 28/11 ; réglages gardés comme modèle pour les sceaux des mages. Un
-# cercle de runes se trace sous le joueur, se charge, puis un pilier d'énergie en jaillit.
-POIDS_SCEAU_BASILIC = 0.4          # chance de le choisir (40 %) au lieu du tir habituel
-PORTEE_SCEAU_BASILIC = 400         # px (centre à centre) : distance max pour poser le sceau
-IMAGES_SCEAU_BASILIC = 17          # images de la planche
+# Le sceau écarlate du basilic 3 a été retiré le 28/11 (réservé aux mages). Son dessin
+# sert aux sceaux des mages : les réglages ..._SCEAU_BASILIC ci-dessous sont utilisés par
+# eux (voir la section des mages). Un cercle de runes se trace sous le joueur, se charge,
+# puis un pilier d'énergie en jaillit.
 # Ordre de lecture : (image de la planche, durée en s). Tracé du cercle (0-3), charge
 # (4-7, jouée 2 fois), éclair (8), pilier (9-14), extinction (15-16) : 2,2 s en tout,
-# dont 1,6 s avant le pilier pour sortir du cercle.
+# dont 1,6 s avant le pilier pour sortir du cercle (le coup porte à 1,65 s).
 SEQUENCE_SCEAU_BASILIC = (tuple((i, 0.08) for i in range(0, 4))
                           + tuple((i, 0.15) for i in range(4, 8)) * 2
                           + ((8, 0.06),)
                           + tuple((i, 0.07) for i in range(9, 15))
                           + ((15, 0.12), (16, 0.12)))
-# Moment du coup (s après l'apparition) : quand le pilier sort vraiment, au début de
-# l'image 10 (tracé 0,32 + charge 1,2 + éclair 0,06 + image 9 0,07 = 1,65 s).
-# Le joueur est touché si le centre de sa hitbox est dans le cercle à cet instant.
-MOMENT_SCEAU_BASILIC = 1.65
 IMAGES_DESSUS_SCEAU_BASILIC = tuple(range(9, 15))   # pilier : dessiné devant tout le monde
 RAYONS_SCEAU_BASILIC = (40, 18)    # px à l'écran : demi-axes de l'ellipse (dessin 20 × 9, × 2)
 CENTRE_SCEAU_BASILIC = (24, 84)    # px du dessin : centre du cercle dans une image de la planche
-DEGATS_SCEAU_BASILIC = 7          # dégâts du sceau (+ dégâts propres du monstre)
-IMMOBILISATION_SCEAU_BASILIC = 1.0 # s sur place après avoir posé le sceau
 
 # Regard pétrifiant (basilic 3, 28/11) : son œil s'allume, puis un cône de lumière rouge
 # translucide part de son œil vers le joueur. Le joueur dans la lumière est PÉTRIFIÉ (figé,
@@ -268,14 +315,16 @@ IMMOBILISATION_SCEAU_BASILIC = 1.0 # s sur place après avoir posé le sceau
 # bouclier. Planches : Basilisk3_AtkRegard.png (le basilic, 33 × 33) et Basilisk3_Regard.png
 # (le cône seul, 236 × 236, sommet au centre de l'image pour pouvoir le tourner).
 POIDS_REGARD_BASILIC = 0.5         # chance relative face à son tir (poids 1) : 1 attaque sur 3
-PORTEE_REGARD_BASILIC = 220        # px (centre à centre) : distance max pour le lancer
-IMAGES_REGARD_BASILIC = 14         # images des deux planches
+IMAGES_REGARD_BASILIC = 14         # images de chaque planche
 DUREE_IMAGE_REGARD = 0.09          # s par image : 1,26 s en tout
 IMAGES_COUP_REGARD = (7, 8, 9, 10) # lumière tenue : le joueur qui y est (ou y entre) est pétrifié
 LONGUEUR_REGARD = 230              # px à l'écran : longueur du cône (dessin 115 px × 2)
 DEMI_ANGLE_REGARD = 18             # degrés : demi-ouverture du cône
-OEIL_REGARD_BASILIC = (24.5, 13.2) # px du dessin : sommet du cône (devant l'œil) dans Basilisk3_AtkRegard
-DECALAGE_BAS_REGARD = 4            # px du dessin : marge du halo sous l'image de marche
+# 01/12 : une planche par direction (le basilic + son cône, dessinés ensemble) :
+# Basilisk3_AtkRegard_Droite, _DiagHaut, _DiagBas (gauche = miroir). Il lance celle dont le
+# cône contient le joueur. Le cône qui compte part du centre de sa hitbox.
+# px du dessin sous les pieds de la marche, par planche (négatif : l'image s'arrête au-dessus) :
+DECALAGES_BAS_REGARD = {"droite": 13, "diag_haut": -3, "diag_bas": 67}
 PETRIFICATION = 2.0                # s : durée de la pétrification (1 s avant le 28/11, 20 h)
 TEINTE_PIERRE = (205, 214, 232)    # teinte gris bleuté posée sur le joueur pétrifié
 
@@ -330,23 +379,22 @@ TAILLES_TIR_SQUELETTE = {3: 1.5, 4: 2}   # type: taille du projectile (1 = natur
 SPRITES_TIR_SQUELETTE = {3: 1, 4: 1}   # type: nombre de sprites (tête + rémanence)
 VITESSES_TIR_SQUELETTE = {3: 1.5, 4: 1.5}   # type: vitesse du projectile (× 225 px/s ; 1,5 = 337 px/s)
 IMAGE_COUP_SQUELETTE = 2   # image de son attaque au contact où le coup porte (2 = lame abattue)
-# Os qui jaillissent du sol : 2e attaque au contact des types 3 et 4 (Squelette<t>_AtkOs_derriere.png
-# et _devant.png, 11 images de 72 × 56 ; centre des anneaux en (36, 36) = pieds du squelette).
+# Os qui jaillissent du sol : 2e attaque au contact des types 3 et 4. Une planche comme les
+# autres (Squelette<t>_AtkOs.png, 11 images de 73 × 56, 01/12) : le squelette et ses os, ceux
+# de derrière dessinés derrière lui, ceux de devant devant. Elle est agrandie comme lui.
 # Type 3 : 3 arcs devant lui ; type 4 : 3 anneaux tout autour. Les anneaux sortent l'un après
-# l'autre (images 4, 5, 6) : le joueur est touché (une fois) si le centre de sa hitbox est dans
-# l'ellipse de l'anneau le plus large déjà sorti (ry = rx / 2), devant lui pour le type 3.
-# Le squelette rejoue son attaque : images 0, 1, puis 2 (lame abattue) tenue, puis 3.
+# l'autre (images 4, 5, 6) : UN coup (images 4 à 8), dont la zone est l'ellipse de l'anneau le
+# plus large déjà sorti (ry = rx / 2), centrée sur le centre de sa hitbox ; devant lui pour le 3.
 # Valeurs de la liste « Attaques des monstres » (28/11, 18 h) : 8 / 10 dégâts, portée 30 px, 0,6 s.
 POIDS_CONTACT_SQUELETTE = 0.6      # coup de lame (60 %)
 POIDS_OS_SQUELETTE = 0.4           # os du sol (40 %)
 DEGATS_OS_SQUELETTE = {3: 8, 4: 10}
 PORTEE_OS_SQUELETTE = 30           # px : il s'arrête là pour la lancer
 IMAGES_OS_SQUELETTE = 11
-DUREE_IMAGE_OS_SQUELETTE = 0.6 / IMAGES_OS_SQUELETTE   # s par image (0,6 s en tout), squelette et os
-ORDRE_ANIM_OS_SQUELETTE = (0, 1) + (2,) * 8 + (3,)   # images de son _AtkContact, dans l'ordre joué
-CENTRE_OS_SQUELETTE = (36, 36)     # px du dessin : point posé sur ses pieds
-RAYONS_OS_SQUELETTE = ((4, 11), (5, 19), (6, 27), (7, 27), (8, 27))   # (image, rayon en px du dessin) ; × ECHELLE_PROJECTILES
+DUREE_IMAGE_OS_SQUELETTE = 0.6 / IMAGES_OS_SQUELETTE   # s par image (0,6 s en tout)
+RAYONS_OS_SQUELETTE = ((4, 11), (5, 19), (6, 27), (7, 27), (8, 27))   # (image, rayon en px du dessin) ; × échelle du squelette
 OS_DEVANT_SEULEMENT = {3: True, 4: False}
+DECALAGE_BAS_OS_SQUELETTE = {3: 13, 4: 14}   # px du dessin : la planche dépasse sous les pieds de la marche
 
 # --- Minotaures (classe 3) : marron, bleu, rouge ---
 STATS_MINOTAURE = {               # type: (PV, défense, dégâts propres, vitesse, rythme)
@@ -379,21 +427,8 @@ DUREES_TOURBILLON_MINOTAURE = ((0.2, 0.46) + (0.08,) * (4 * TOURS_TOURBILLON_MIN
 # Un coup à chaque tour, quand la hache passe à droite (images 2, 6, 10…).
 IMAGES_COUP_TOURBILLON_MINOTAURE = tuple(2 + 4 * k for k in range(TOURS_TOURBILLON_MINOTAURE))
 DEGATS_TOURBILLON_MINOTAURE = 5   # dégâts de chaque coup (6 coups : 30 au maximum)
-POIDS_TIR_MINOTAURE = 1   # un seul tir (l'onde de choc du 3 a été retirée le 28/11, remplacée par le tourbillon)
-# Onde de choc rasante du minotaure 3 : PLUS UTILISÉE depuis le 28/11 (espaces trop étroits, trop
-# proche de celle du dragon) ; réglages et sprites gardés. (Minotaure3/OndeDeChoc/ : 5 directions × 10 sprites,
-# 4 images de 40 × 40 chacun), sur le modèle de la traînée du dragon.
-POIDS_ONDE_MINOTAURE = 0.3        # chance de la choisir (30 %) quand il tire
-SPRITES_ONDE_MINOTAURE = 10       # nombre de sprites (tête + 9 segments)
-TAILLE_ONDE_MINOTAURE = 1         # images 40 px × 2 (échelle des projectiles) = 80 px
-HITBOX_ONDE_MINOTAURE = 2         # hitbox × 2 (24 × 24 px), image inchangée
-# Les segments sont dessinés pour être posés tous les 19 px (× taille × 2 = 38 px à
-# l'écran) : 570 px/s = 9,5 px par image à 60 images/s, × 4 images d'espacement = 38 px.
-VITESSE_ONDE_MINOTAURE = 2.53     # × 225 px/s ≈ 570 px/s
-ESPACEMENT_ONDE_MINOTAURE = 4     # une position gardée toutes les 4 images
-PORTEE_ONDE_MINOTAURE = 450       # px parcourus
-IMMOBILISATION_ONDE_MINOTAURE = 1 # s sur place après ce tir (comme la traînée du dragon)
-DUREE_IMAGE_ONDE_MINOTAURE = 0.1  # s par image : animation en boucle, la même pour tous les segments
+# (L'onde de choc du minotaure 3 a été retirée le 28/11, remplacée par le tourbillon ;
+# ses sprites restent dans Minotaure3/OndeDeChoc/, ses anciens réglages dans l'historique Git.)
 
 # --- Mages (classe 3) : gris (type 1, faible) et violet (type 3) ---
 # Sprites : Mage/Mage1/ (sprMage<t>, Mage<t>_AtkContact, Mage<t>_SceauFeu, Mage<t>_LancerSceau).
@@ -553,8 +588,6 @@ COINS_ARENE = ((0, 0, 195, 180), (195, 0, 105, 105), (0, 180, 105, 105))
 # (ligne du milieu sur l'escalier), et hauteur d'une ligne.
 LIGNES_LAVE_ARENE = (90, 180, 270, 180, 90)
 HAUTEUR_LIGNE_LAVE = 45
-ECART_DRAGON_LAVE = 172       # px entre le haut de la lave et le centre de la hitbox du dragon
-                              # (≈ 100 px entre ses pattes et la lave, avec sa grande hitbox)
 DUREE_IMAGE_LAVE = 0.4        # s par image de l'animation de la lave (sprLava : 3 images)
 COULEUR_FOND_LAVE = (195, 60, 64)   # entre les blocs de lave : le rouge vif des fissures
 # Évaporation, quand le dragon est vaincu (et son explosion finie) : les cases de
@@ -588,8 +621,8 @@ LARGEUR_PASSAGE_MIN = 60      # couloir le plus étroit possible
 DEGAGEMENT_MUR = 40           # espace libre minimal entre un monstre/décor et un mur
 ECART_MIN = 80                # écart minimal entre deux monstres (ou deux décors)
 DISTANCE_MIN_MONSTRES = 450   # chemin minimal départ → monstre (à garder au-delà des AGRO_…)
-NB_MONSTRES_MIN = 5
-NB_MONSTRES_MAX = 10
+NB_MONSTRES_MIN = 8             # (01/12 : × 1,5 ; avant 5-10, moyenne 7,5 → 11,5)
+NB_MONSTRES_MAX = 15
 NB_DECORS_MIN = 25            # petits éléments de décor (herbes, os…), sans collision
 NB_DECORS_MAX = 35
 
@@ -603,8 +636,9 @@ TEINTE_SORTIE_FERMEE = (255, 90, 90)
 COULEUR_VICTOIRE = (232, 190, 92)  # titre de l'écran de victoire (l'or de l'épée)
 OPACITE_VOILE = 170              # voile sombre sur le jeu derrière l'écran de fin (0 à 255)
 COULEUR_XP = (232, 190, 92)       # barre d'XP (l'or de la garde de l'épée)
-COULEUR_ZONE_EPEE = (255, 220, 80)  # contour de la zone de frappe (AFFICHER_ZONE_EPEE)
+COULEUR_ZONES_CONTACT = (255, 220, 80)  # contour des zones de frappe (AFFICHER_ZONES_CONTACT)
 COULEUR_PV = (195, 60, 64)        # barre de PV
+COULEUR_PM = (60, 110, 230)       # barre de PM (le bleu des fioles de mana)
 COULEUR_FOND_BARRE = (43, 34, 42)
 COULEUR_TEXTE = (235, 235, 235)
 # Barre de vie au-dessus de chaque monstre : (longueur pleine en px, épaisseur en px,

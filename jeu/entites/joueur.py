@@ -4,6 +4,9 @@ Flèches = se déplacer ; A = coup d'épée vers le côté où il regarde ;
 S = lancer un couteau (dans la direction des flèches, sinon devant lui) ;
 E maintenue = protection derrière le bouclier (immobile, aucun dégât
 venant d'en face ; les coups dans le dos passent).
+A + 1, 2, 3, 4 = techniques au contact (lame de lumière, tourbillon, ruée
+offensive, déchaînement d'éclairs ; voir techniques.py). Plus tard,
+S + chiffre = tirs spéciaux.
 Deux appuis rapides sur une flèche = esquive (en combat : pas chassé dans
 les 4 directions sans se retourner ; hors combat : rien).
 Hors combat, après DELAI_COURSE s de marche sans s'arrêter, il court
@@ -17,38 +20,43 @@ et le sens où il regarde, puis l'image courante dans cette planche.
 
 import pygame
 
-from config import (HITBOX_JOUEUR, ECHELLE_JOUEUR, VITESSE_JOUEUR, PV_JOUEUR,
+from config import (SOIN_POTIONS, MANA_POTIONS, TAILLES_POTIONS, RESERVE_POTIONS_MAX,
+                    HITBOX_JOUEUR, ECHELLE_JOUEUR, VITESSE_JOUEUR, PV_JOUEUR, PM_JOUEUR,
                     JOUEUR_INVINCIBLE, XP_MAX, XP_ARMURE_ANTHRACITE, XP_ARMURE_DOREE, DEGATS_BASE_JOUEUR, XP_PAR_DEGAT,
                     DEFENSE_PAR_ARMURE,
-                    HAUTEUR_CASQUE, DUREE_IMAGE_ANIMATION, DUREE_IMAGE_ATTAQUE,
-                    IMAGES_FRAPPE, PORTEE_EPEE, ZONE_EPEE_HAUT, ZONE_EPEE_BAS, DEGATS_EPEE,
-                    AFFICHER_ZONE_EPEE, COULEUR_ZONE_EPEE,
+                    HAUTEUR_CASQUE, DUREE_IMAGE_ANIMATION,
                     COUTEAUX_DEPART, DEGATS_COUTEAU, PORTEE_COUTEAU, HITBOX_COUTEAU,
                     DUREE_IMAGE_LANCER, DUREE_IMAGE_TRANSITION, IMAGE_CHANGEMENT_ARMURE,
                     TEINTE_PIERRE,
                     DELAI_DOUBLE_APPUI, DUREE_IMAGE_ESQUIVE, DISTANCE_ESQUIVE,
                     VITESSES_ESQUIVE, RECHARGE_ESQUIVE, ESQUIVE_INVINCIBLE, DELAI_COURSE, FACTEUR_COURSE,
-                    MEMOIRE_DOUBLE_APPUI)
-from jeu.entites.entite import Personnage
+                    MEMOIRE_DOUBLE_APPUI, DUREE_IMAGE_MORT_JOUEUR,
+                    DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT, COULEUR_TOUCHE)
+from jeu.entites.techniques import EPEE, TECHNIQUES, REPERES_TECHNIQUES
+from jeu.entites.depouille import Depouille
+from jeu.entites.entite import Personnage, phase_coloree, teinter
 from jeu.entites.projectile import AttaqueDistance, sprites
 
 # Le couteau lancé : une attaque à distance comme celles des monstres.
 # Taille (1) et vitesse (VITESSE_TIR) par défaut, mais une hitbox doublée
 # (HITBOX_COUTEAU) : l'image reste la même, il touche plus facilement.
-ATTAQUE_COUTEAU = AttaqueDistance(sprites("couteau"), portee=PORTEE_COUTEAU,
-                                  agrandissement_hitbox=HITBOX_COUTEAU)
-# Le même couteau aux couleurs des autres armures : seules les images changent.
-ATTAQUE_COUTEAU_ANTHRACITE = AttaqueDistance(sprites("couteau_anthracite"), portee=PORTEE_COUTEAU,
-                                             agrandissement_hitbox=HITBOX_COUTEAU)
-ATTAQUE_COUTEAU_DORE = AttaqueDistance(sprites("couteau_doree"), portee=PORTEE_COUTEAU,
-                                       agrandissement_hitbox=HITBOX_COUTEAU)
-COUTEAU_PAR_ARMURE = {"normale": ATTAQUE_COUTEAU, "anthracite": ATTAQUE_COUTEAU_ANTHRACITE,
-                      "doree": ATTAQUE_COUTEAU_DORE}
+# Un couteau par armure, aux couleurs de l'armure : seules les images changent
+# ("couteau", "couteau_anthracite", "couteau_doree" : voir images.py).
+COUTEAU_PAR_ARMURE = {armure: AttaqueDistance(sprites(cle), portee=PORTEE_COUTEAU, degats=DEGATS_COUTEAU,
+                                              agrandissement_hitbox=HITBOX_COUTEAU)
+                      for armure, cle in (("normale", "couteau"),
+                                          ("anthracite", "couteau_anthracite"),
+                                          ("doree", "couteau_doree"))}
 # Les armures dans l'ordre où il les gagne : la place dans ce tuple (0, 1, 2)
 # est le nombre de changements d'armure (voir rang_armure).
 ORDRE_ARMURES = ("normale", "anthracite", "doree")
 # Flèche -> direction (x, y) ; l'axe y de l'écran pointe vers le bas.
 FLECHES = {pygame.K_RIGHT: (1, 0), pygame.K_LEFT: (-1, 0), pygame.K_DOWN: (0, 1), pygame.K_UP: (0, -1)}
+# Chiffres des techniques au contact (avec A maintenue) : rangée du haut ET pavé numérique.
+TOUCHES_TECHNIQUES = {pygame.K_1: "lame", pygame.K_KP1: "lame",
+                      pygame.K_2: "tourbillon", pygame.K_KP2: "tourbillon",
+                      pygame.K_3: "ruee", pygame.K_KP3: "ruee",
+                      pygame.K_4: "eclairs", pygame.K_KP4: "eclairs"}
 # Sens du regard -> direction « droit devant ».
 REGARD = {"droite": (1, 0), "gauche": (-1, 0), "face": (0, 1), "dos": (0, -1)}
 
@@ -83,6 +91,22 @@ def ancrage(planche):
     return image.get_width() / 2 - casque.centerx, image.get_height() - bas
 
 
+def ancrage_technique(nom, planche):
+    """Décalage des planches des techniques ("lame_droite", "ruee_gauche"…).
+    Comme pour l'esquive, ancrage() ne marche pas : les effets (aura, éclairs,
+    onde de choc) dépassent du chevalier, et sous ses pieds. On utilise le
+    repère mesuré sur le chevalier SEUL (voir techniques.py) : son axe doit
+    tomber au milieu de la hitbox, le bas de ses pieds sur le bas de la hitbox.
+      dx = demi-largeur de l'image - x de l'axe ;
+      dy = hauteur de l'image - y des pieds.
+    Vers la gauche (miroir), l'axe est à (largeur - x) : dx change de signe."""
+    repere = REPERES_TECHNIQUES[nom.rsplit("_", 1)[0]]      # "ruee_gauche" -> "ruee"
+    x, y = (v * ECHELLE_JOUEUR for v in repere)
+    image = planche[0]
+    dx = image.get_width() / 2 - x
+    return (-dx if nom.endswith("_gauche") else dx), image.get_height() - y
+
+
 def ancrage_esquive(nom, planche, planches):
     """Décalage des planches d'esquive. On ne peut pas les mesurer avec
     ancrage() : les fantômes, la poussière et les traits de vitesse dépassent
@@ -109,6 +133,8 @@ class Joueur(Personnage):
         self.armures = images["joueur"]
         # Décalage de chaque planche de chaque armure, calculé une fois pour toutes.
         self.ancrages = {armure: {nom: (ancrage_esquive(nom, planche, planches) if nom.startswith("esquive")
+                                        else ancrage_technique(nom, planche)
+                                        if nom.rsplit("_", 1)[0] in REPERES_TECHNIQUES
                                         else ancrage(planche))
                                   for nom, planche in planches.items()}
                          for armure, planches in self.armures.items()}
@@ -129,14 +155,16 @@ class Joueur(Personnage):
         #   De face ou de dos, il garde le côté qu'il avait avant.
         self.sens = "droite"
         self.vers_gauche = False
-        self.en_attaque = False             # un coup d'épée est-il en cours ?
+        # Coup d'épée ou technique en cours : self.attaque_en_cours (voir Personnage).
         self.en_lancer = False              # une animation de lancer est-elle en cours ?
-        self.touches = set()                # monstres déjà touchés par ce coup
         self.protege = False                # derrière son bouclier (touche E) ?
         self.petrifie = 0.0                 # s de pétrification restantes (regard du basilic)
+        self.clignotement = 0.0             # s de clignotement rouge restantes (après un coup reçu)
+        # Immortalité (outil de test) : touche M pendant la partie (voir Jeu.gerer_evenements),
+        # ou JOUEUR_INVINCIBLE pour l'être dès le début. Elle dure jusqu'à la fin de la partie.
+        self.immortel = JOUEUR_INVINCIBLE
         self.images_pierre = {}             # versions « pierre » des images déjà utilisées
-        self.image_courante = 0
-        self.temps_image = 0.0              # temps passé sur l'image courante
+        self.premiere_image()               # image_courante et temps_image (voir Entite)
         # Esquive (deux appuis rapides sur une flèche, voir lire_double_appui) :
         # - esquive : None, ou (nom de la planche, direction, distance) pendant une esquive ;
         # - recharge : s restantes avant de pouvoir esquiver à nouveau ;
@@ -154,7 +182,13 @@ class Joueur(Personnage):
 
         # Couteaux : son attaque à distance (voir lancer_couteau).
         self.couteaux = COUTEAUX_DEPART     # nombre de couteaux en poche
-        for attaque in COUTEAU_PAR_ARMURE.values():     # normal et doré
+        # Points de magie : comme les PV (pm_max et pm), dépensés par les techniques.
+        self.pm_max = PM_JOUEUR
+        self.pm = self.pm_max
+        # Réserve de potions : pour chaque sorte, la liste des tailles rangées,
+        # de la plus petite à la plus grande (5 au plus : RESERVE_POTIONS_MAX).
+        self.reserve = {"vie": [], "mana": []}
+        for attaque in COUTEAU_PAR_ARMURE.values():     # un couteau par armure
             self.equiper_tir(attaque, images)
         # Le couteau part du milieu du corps et n'apparaît qu'en sortant du
         # dessin, comme les tirs des monstres (voir Monstre.__init__).
@@ -175,6 +209,15 @@ class Joueur(Personnage):
         if ESQUIVE_INVINCIBLE and self.esquive:
             return
         super().recevoir_degats(degats, source)
+        # Coup encaissé : il clignote en rouge, comme les monstres (mêmes réglages).
+        # Pas de clignotement quand le bouclier ou l'esquive ont arrêté le coup :
+        # les « return » plus haut sortent avant d'arriver ici.
+        self.clignotement = DUREE_CLIGNOTEMENT
+
+    def en_rouge(self):
+        """Vrai pendant les phases rouges du clignotement (voir phase_coloree),
+        comme pour les monstres."""
+        return phase_coloree(self.clignotement, DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT)
 
     def petrifier(self, duree, source):
         """Regard pétrifiant : il est figé `duree` secondes, sauf s'il pare.
@@ -196,8 +239,7 @@ class Joueur(Personnage):
         scalaire entre son regard et le vecteur vers la source est positif
         quand ils font moins de 90°."""
         vers = pygame.Vector2(source.hitbox.center) - pygame.Vector2(self.hitbox.center)
-        regard = {"droite": (1, 0), "gauche": (-1, 0), "face": (0, 1), "dos": (0, -1)}[self.sens]
-        return vers.dot(regard) > 0
+        return vers.dot(REGARD[self.sens]) > 0
 
     def en_pierre(self, image):
         """Version « pierre » d'une image : en niveaux de gris, puis teintée de
@@ -232,10 +274,25 @@ class Joueur(Personnage):
         return (source.hitbox.centerx - self.hitbox.centerx) * sens > 0
 
     def est_mort(self):
-        """Pendant le développement (JOUEUR_INVINCIBLE), le joueur ne meurt
-        jamais : ses PV baissent jusqu'à 0, pour qu'on voie les dégâts, puis
-        restent à 0. La mort sera gérée à l'étape 4."""
-        return not JOUEUR_INVINCIBLE and super().est_mort()
+        """Mort à 0 PV, sauf s'il est immortel (outil de test, touche M) :
+        ses PV baissent alors jusqu'à 0, puis restent à 0."""
+        return not self.immortel and super().est_mort()
+
+    def mourir(self):
+        """Sa dépouille : l'animation de mort (il tombe en avant en partant en
+        poussière), du côté où il regarde, posée exactement comme la marche.
+        L'image 0 de la mort EST l'image 0 de la marche, au milieu d'une case
+        plus large (même marge à gauche et à droite) : l'ancrage calculé pour
+        cette planche (voir ancrage) la cale donc au même endroit, sans saut.
+        La dépouille ne fait que dérouler les images (voir depouille.py) ;
+        Jeu attend qu'elle ait fini pour afficher l'écran « Vous êtes mort ».
+        hitbox.move(dx, 0) : une COPIE de la hitbox, décalée de l'ancrage
+        horizontal (la dépouille centre son image sur sa hitbox)."""
+        nom = "mort_gauche" if self.vers_gauche else "mort_droite"
+        images = self.planches[nom]
+        dx, dy = self.ancrages[self.armure_affichee][nom]
+        return Depouille(self.hitbox.move(dx, 0), images,
+                         [DUREE_IMAGE_MORT_JOUEUR] * len(images), dy, Joueur)
 
     @property
     def armure(self):
@@ -361,11 +418,94 @@ class Joueur(Personnage):
         Sans effet si un coup ou un lancer est déjà en cours (on ne peut pas
         enchaîner plus vite que l'animation) ou s'il est derrière son
         bouclier."""
-        if not (self.en_attaque or self.en_lancer or self.protege):
-            self.en_attaque = True
+        if not (self.attaque_en_cours or self.en_lancer or self.protege):
             self.regarder_de_cote()
-            self.premiere_image()
-            self.touches = set()
+            self.commencer_attaque(EPEE)
+
+    def recuperer_pm(self, pm):
+        """Rend `pm` PM (fiole de mana), sans dépasser le maximum (comme soigner)."""
+        self.pm = min(self.pm_max, self.pm + pm)
+
+    # --- Potions et réserve ---
+
+    def jauge(self, sorte):
+        """(valeur, maximum) de la jauge que remplit cette sorte de potion."""
+        if sorte == "vie":
+            return self.pv, self.pv_max
+        return self.pm, self.pm_max
+
+    def jauge_pleine(self, sorte):
+        valeur, maximum = self.jauge(sorte)
+        return valeur >= maximum
+
+    @staticmethod
+    def gain(sorte, taille):
+        """Combien rend une potion : SOIN_POTIONS (vie) ou MANA_POTIONS (mana)."""
+        return (SOIN_POTIONS if sorte == "vie" else MANA_POTIONS)[taille]
+
+    def boire(self, sorte, taille):
+        """L'effet d'une potion, qu'elle vienne du sol ou de la réserve."""
+        if sorte == "vie":
+            self.soigner(self.gain(sorte, taille))
+        else:
+            self.recuperer_pm(self.gain(sorte, taille))
+
+    def ranger_potion(self, sorte, taille):
+        """Range une potion dans la réserve. Renvoie (rangée, lâchée) :
+          - place libre           : (True, None) ;
+          - réserve pleine, et la nouvelle est plus grande que la plus petite
+            rangée : on les échange → (True, taille de la petite lâchée) ;
+          - sinon                 : (False, None), elle reste au sol.
+        TAILLES_POTIONS.index(taille) donne le rang de la taille (0 petite,
+        1 moyenne, 2 grande) : c'est ce qu'on compare."""
+        reserve = self.reserve[sorte]
+        lachee = None
+        if len(reserve) >= RESERVE_POTIONS_MAX:
+            plus_petite = reserve[0]            # la liste est triée : la plus petite est devant
+            if TAILLES_POTIONS.index(taille) <= TAILLES_POTIONS.index(plus_petite):
+                return False, None              # pas mieux que ce qu'il a déjà
+            lachee = reserve.pop(0)             # on la retire de la réserve
+        reserve.append(taille)
+        reserve.sort(key=TAILLES_POTIONS.index)  # on garde la liste triée
+        return True, lachee
+
+    def boire_reserve(self, sorte):
+        """Boit une potion de la réserve (touche D ou F). Rien si la jauge est
+        pleine, si la réserve est vide, ou s'il est pétrifié.
+        Laquelle ? La plus petite qui suffit à remplir la jauge (pour ne pas
+        gâcher une grande quand il manque 5 PV) ; si aucune ne suffit, la plus
+        grande. Renvoie True si une potion a été bue."""
+        reserve = self.reserve[sorte]
+        if not reserve or self.jauge_pleine(sorte) or self.petrifie > 0:
+            return False
+        valeur, maximum = self.jauge(sorte)
+        manque = maximum - valeur
+        # Liste triée de la plus petite à la plus grande : la première qui
+        # suffit est donc la plus petite qui suffit ; sinon la dernière (la plus grande).
+        taille = next((t for t in reserve if self.gain(sorte, t) >= manque), reserve[-1])
+        reserve.remove(taille)
+        self.boire(sorte, taille)
+        return True
+
+    def commencer_technique(self, nom):
+        """A + 1 à 4 : lance la technique `nom` (voir techniques.py), du
+        côté où il regarde. Rien si un lancer ou une autre technique est en
+        cours, ou derrière le bouclier. Un coup d'épée en cours est REMPLACÉ
+        par la technique s'il n'a pas encore frappé (images avant son premier
+        coup) : en appuyant sur A puis sur le chiffre, l'épée part
+        une fraction de seconde avant que le chiffre soit lu. S'il a déjà
+        frappé, la technique attendra la fin du coup (les touches sont relues
+        à chaque image). Elle coûte technique.cout_pm PM : s'il n'en a pas assez,
+        elle ne part pas (et il ne perd rien)."""
+        epee_remplacable = self.attaque_en_cours is EPEE and self.image_courante < EPEE.coups[0][0]
+        if (self.attaque_en_cours and not epee_remplacable) or self.en_lancer or self.protege:
+            return
+        technique = TECHNIQUES[nom]
+        if self.pm < technique.cout_pm:
+            return                          # pas assez de PM : le coup d'épée continue
+        self.pm -= technique.cout_pm
+        self.regarder_de_cote()
+        self.commencer_attaque(technique)   # remplace le coup d'épée pas encore porté
 
     def commencer_lancer(self):
         """S enfoncée : commence l'animation de lancer (voir avancer_lancer).
@@ -375,7 +515,7 @@ class Joueur(Personnage):
         lancer, ou derrière le bouclier. Si on garde S enfoncée, l'animation
         recommence dès la fin de la précédente : il lance en continu, au
         rythme de l'animation (2 × DUREE_IMAGE_LANCER)."""
-        if self.couteaux == 0 or self.en_attaque or self.en_lancer or self.protege:
+        if self.couteaux == 0 or self.attaque_en_cours or self.en_lancer or self.protege:
             return
         self.en_lancer = True
         self.suivre_fleches_de_cote()
@@ -391,10 +531,9 @@ class Joueur(Personnage):
         """
         direction = self.lire_clavier()
         if direction.length_squared() == 0:
-            direction = pygame.Vector2(-1 if self.vers_gauche else 1, 0)
+            direction = self.devant()
         self.couteaux -= 1
-        self.tirer(direction, etage, attaque=COUTEAU_PAR_ARMURE[self.armure_affichee],
-                   degats=DEGATS_COUTEAU + self.degats)
+        self.tirer(direction, etage, attaque=COUTEAU_PAR_ARMURE[self.armure_affichee])
 
     # --- Esquive ---
 
@@ -473,9 +612,16 @@ class Joueur(Personnage):
         et commencer_lancer() ne font rien tant que l'animation précédente
         n'est pas finie, donc la suivante part dès la fin de la précédente.
         A est lue en premier : si on appuie sur les deux en même temps,
-        c'est l'épée qui gagne."""
+        c'est l'épée qui gagne.
+        A + un chiffre (dans n'importe quel ordre) : technique au contact au
+        lieu du coup d'épée. Un chiffre seul ne fait rien."""
         touches = pygame.key.get_pressed()
-        if touches[pygame.K_a]:
+        # Le premier chiffre enfoncé, ou None. next(..., None) : le premier
+        # élément de la liste, ou None si elle est vide.
+        chiffre = next((nom for touche, nom in TOUCHES_TECHNIQUES.items() if touches[touche]), None)
+        if touches[pygame.K_a] and chiffre:
+            self.commencer_technique(chiffre)
+        elif touches[pygame.K_a]:
             self.attaquer()
         if touches[pygame.K_s]:
             self.commencer_lancer()
@@ -490,6 +636,7 @@ class Joueur(Personnage):
         # fait pendant une attaque serait pris pour un nouvel appui ensuite.
         self.horloge += dt
         self.recharge = max(0.0, self.recharge - dt)
+        self.clignotement = max(0.0, self.clignotement - dt)
         # Un double appui est gardé en mémoire (MEMOIRE_DOUBLE_APPUI s) : fait
         # pendant une esquive, il lance la suivante dès la fin de celle-ci
         # (on peut enchaîner les esquives) ; trop vieux, il est oublié.
@@ -514,8 +661,10 @@ class Joueur(Personnage):
             self.avancer_esquive(dt, etage, obstacles)
             return
         self.lire_attaques()
-        if self.en_attaque:
-            self.avancer_attaque(dt)
+        if self.attaque_en_cours:
+            # Coup d'épée ou technique : le même code que les attaques des monstres
+            # (Personnage.avancer_attaque). Ses cibles : les monstres.
+            self.avancer_attaque(dt, etage, etage.monstres, obstacles)
             return
         if self.en_lancer:
             self.avancer_lancer(dt, etage)
@@ -577,15 +726,6 @@ class Joueur(Personnage):
         self.image_suivante(dt, DUREE_IMAGE_ANIMATION)
         self.image_courante %= len(self.planches[self.sens])
 
-    def avancer_attaque(self, dt):
-        """Passe à l'image suivante du coup d'épée toutes les
-        DUREE_IMAGE_ATTAQUE secondes. Après la dernière, le coup est fini
-        (pas de modulo ici : le coup ne se répète pas)."""
-        if (self.image_suivante(dt, DUREE_IMAGE_ATTAQUE)
-                and self.image_courante == len(self.planches["attaque_droite"])):
-            self.en_attaque = False
-            self.premiere_image()
-
     def avancer_lancer(self, dt, etage):
         """Joue l'animation de lancer (une image toutes les
         DUREE_IMAGE_LANCER secondes). Quand la dernière image a été montrée,
@@ -599,45 +739,9 @@ class Joueur(Personnage):
             self.en_lancer = False
             self.premiere_image()
 
-    def zone_epee(self):
-        """Rectangle (en pixels) où l'épée frappe, ou None si elle ne frappe
-        pas en ce moment.
-
-        L'épée ne frappe que pendant les IMAGES_FRAPPE (quand elle passe
-        devant lui), pas pendant la préparation.
-        La zone part de l'axe du joueur (pas du bord de sa hitbox : un monstre
-        juste au-dessus de lui, un peu devant, est touché) et va PORTEE_EPEE
-        pixels devant lui. En hauteur, elle va de ZONE_EPEE_HAUT pixels
-        au-dessus de ses pieds à ZONE_EPEE_BAS pixels en dessous.
-        """
-        if not (self.en_attaque and self.image_courante in IMAGES_FRAPPE):
-            return None
-        pieds = self.hitbox.bottom
-        zone = pygame.FRect(0, pieds - ZONE_EPEE_HAUT, PORTEE_EPEE,
-                            ZONE_EPEE_HAUT + ZONE_EPEE_BAS)
-        if self.vers_gauche:
-            zone.right = self.hitbox.centerx
-        else:
-            zone.left = self.hitbox.centerx
-        return zone
-
-    def frapper(self, monstres):
-        """Frappe les monstres dont la hitbox touche la zone de l'épée.
-        Dégâts du coup = dégâts de l'épée + dégâts du joueur ;
-        Personnage.recevoir_degats retire ensuite la défense du monstre.
-
-        La zone reste active pendant plusieurs images du jeu : sans
-        précaution, un monstre serait frappé à chacune. On garde donc les
-        monstres déjà touchés dans un ensemble (set), vidé à chaque coup :
-        un coup d'épée = au plus une fois des dégâts par monstre.
-        """
-        zone = self.zone_epee()
-        if zone is None:
-            return
-        for monstre in monstres:
-            if monstre not in self.touches and zone.colliderect(monstre.hitbox):
-                monstre.recevoir_degats(DEGATS_EPEE + self.degats, self)
-                self.touches.add(monstre)
+    def nombre_images(self, attaque):
+        """Nombre d'images d'une de ses attaques : celui de sa planche "<animation>_droite"."""
+        return len(self.planches[f"{attaque.animation}_droite"])
 
     # --- Affichage ---
 
@@ -646,8 +750,8 @@ class Joueur(Personnage):
         protection, du côté où il regarde), puis pose l'image courante sur
         la hitbox grâce à l'ancrage de la planche."""
         cote = "gauche" if self.vers_gauche else "droite"
-        if self.en_attaque:
-            nom = "attaque_" + cote
+        if self.attaque_en_cours:
+            nom = f"{self.attaque_en_cours.animation}_{cote}"     # "attaque_droite", "lame_gauche"…
         elif self.en_lancer:
             nom = "lancer_" + cote
         elif self.protege:
@@ -659,6 +763,8 @@ class Joueur(Personnage):
         image = self.planches[nom][self.image_courante]
         if self.petrifie > 0:
             image = self.en_pierre(image)
+        if self.en_rouge():
+            image = teinter(image, COULEUR_TOUCHE)     # coup reçu (voir recevoir_degats)
         dx, dy = self.ancrages[self.armure_affichee][nom]
         position = image.get_rect(midbottom=(self.hitbox.centerx + dx,
                                              self.hitbox.bottom + dy))
@@ -671,6 +777,4 @@ class Joueur(Personnage):
             corps = image.get_bounding_rect(min_alpha=128).move(position.topleft)
             surface.blit(explosion, explosion.get_rect(center=corps.center))
 
-        zone = self.zone_epee()
-        if AFFICHER_ZONE_EPEE and zone:
-            pygame.draw.rect(surface, COULEUR_ZONE_EPEE, zone, 1)   # 1 = contour seul
+        self.dessiner_zone_attaque(surface)     # seulement si AFFICHER_ZONES_CONTACT
