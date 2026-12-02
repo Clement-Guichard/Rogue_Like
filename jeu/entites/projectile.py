@@ -93,8 +93,29 @@ class AttaqueDistance:
     # où il vise une dernière fois (None : la direction choisie au début).
     lancer: object = None
     visee: float | None = None
-    impact: str | None = None       # sprite joué là où il touche (pas encore branché)
-    effet: Callable | None = None   # fonction effet(tireur, cible) quand il touche (aucune pour l'instant)
+    # Quand il touche une cible : l'animation `impact` (clé dans
+    # images["projectiles"], ou None : aucune) est jouée là où il a touché,
+    # `duree_impact` s par image (voir Projectile.toucher).
+    impact: str | None = None
+    duree_impact: float = 0.05
+    # Où l'image est posée par rapport à la hitbox, le long de la direction du
+    # tir. None : centrée sur la hitbox. Sinon : distance en px (du dessin,
+    # avant agrandissement) entre l'AVANT de l'image (son bord droit : les
+    # sprites pointent vers la droite) et le centre de la hitbox. Une image
+    # longue (la comète, 100 px) est ainsi reculée derrière sa hitbox, qui
+    # reste à la pointe : elle touche quand la pointe arrive, pas sa queue.
+    decalage: float | None = None
+    # Bruitage joué quand le projectile part (voir Entite.tirer) : un nom de
+    # fichier, un tuple de variantes (voir sons.jouer), ou None (silence).
+    son: str | tuple | None = None
+    volume: float = 1.0             # 0 = muet, 1 = niveau du fichier
+    # Fonction appelée quand il touche une cible, ou None : rien de plus que
+    # les dégâts. Elle reçoit (projectile, cible, etage) : le projectile sait
+    # qui l'a lancé (projectile.source), ses dégâts (projectile.degats), où il
+    # a touché (projectile.point_impact) et ses images d'impact
+    # (projectile.impact) ; l'étage permet de lancer autre chose. Exemple : le
+    # couteau-éclair lance le ricochet (voir jeu/entites/ricochet.py, ricocher).
+    quand_touche: Callable | None = None
     # Attaque tirée à la place quand le tir est vertical (None : aucune).
     # Le dragon : sa traînée n'a pas de version verticale, il lance alors
     # une boule de feu. (Entre guillemets : la classe n'est pas encore
@@ -157,6 +178,11 @@ class AttaqueDistance:
         if "diag_haut" in variantes and "diag_bas" not in variantes:
             variantes["diag_bas"] = [[pygame.transform.rotate(image, -90) for image in planche]
                                      for planche in variantes["diag_haut"]]
+        if self.impact:
+            # L'impact n'est jamais tourné : il est vu de face, quelle que soit
+            # la direction du tir. Une seule planche (une liste d'images).
+            variantes["impact"] = [agrandir(image, self.taille)
+                                   for image in images["projectiles"][self.impact]]
         return variantes
 
 
@@ -222,20 +248,26 @@ def distance_au_bord(direction, demi_corps):
 
 
 class Projectile(Entite):
-    def __init__(self, source, direction, attaque, images, degats, hauteur, demi_corps=(0, 0)):
+    def __init__(self, source, direction, attaque, images, degats, hauteur, demi_corps=(0, 0),
+                 impact=()):
         """source : le personnage qui tire (sert au bouclier du joueur, qui
         ne protège que de face, et à savoir qui le projectile peut toucher).
         attaque : l'AttaqueDistance qui le décrit (portée, taille, vitesse).
         images : ses planches (tête puis rémanence), déjà à la bonne taille,
         tournées vers la droite.
         hauteur : de combien de pixels l'image est dessinée au-dessus de la hitbox.
-        demi_corps : demi-largeur et demi-hauteur du dessin du tireur (voir distance_au_bord)."""
+        demi_corps : demi-largeur et demi-hauteur du dessin du tireur (voir distance_au_bord).
+        impact : images de l'animation d'impact (vide : aucune)."""
         super().__init__(source.hitbox.center, *attaque.hitbox(), attaque.vitesse)
         self.source = source
         self.direction = direction.normalize()
         self.planches = [orienter(planche, self.direction, attaque.orientable) for planche in images]
         self.degats = degats
-        self.effet = attaque.effet
+        self.quand_touche = attaque.quand_touche
+        self.impact = impact
+        self.duree_impact = attaque.duree_impact
+        self.point_impact = None    # où il a touché (centre de l'image de la tête), voir toucher
+        self.temps_impact = 0.0     # s depuis qu'il a touché
         self.portee = attaque.portee
         # Zone testée contre les murs : plus petite que la hitbox si
         # l'attaque a un agrandissement_hitbox (voir AttaqueDistance.hitbox_murs).
@@ -253,13 +285,34 @@ class Projectile(Entite):
         self.espacement = attaque.espacement
         self.images_jouees = 0      # images du jeu depuis le tir (pour l'espacement)
         self.duree_boucle = attaque.duree_boucle
+        # Recul de l'image (voir AttaqueDistance.decalage) : de combien de px
+        # son centre est derrière le centre de la hitbox. Image de largeur L
+        # (déjà agrandie) : son avant est à L / 2 devant son centre ; on veut
+        # l'avant à decalage × taille devant la hitbox, d'où L / 2 - decalage × taille.
+        largeur = images[0][0].get_width() if images and images[0] else 0
+        self.recul = (0.0 if attaque.decalage is None
+                      else largeur / 2 - attaque.decalage * attaque.taille)
         self.age = 0.0              # secondes depuis le tir (pour l'animation en boucle)
 
     @property
     def fini(self):
         """Vrai quand il n'y a plus rien à dessiner : la tête n'est plus en
-        vol et toute la traînée s'est effacée. Jeu le retire alors de l'étage."""
-        return not self.en_vol and not any(self.traine)
+        vol, toute la traînée s'est effacée et l'impact est fini. Jeu le
+        retire alors de l'étage."""
+        return not self.en_vol and not any(self.traine) and not self.impact_en_cours()
+
+    @property
+    def ordre_dessin(self):
+        """Place dans le tri du dessin (voir Jeu.dessiner) : le bas de sa
+        hitbox, comme tout le monde ; pendant l'impact, par-dessus tout le
+        monde (la décharge ne doit pas être cachée par le monstre touché)."""
+        return float("inf") if self.impact_en_cours() else self.hitbox.bottom
+
+    def impact_en_cours(self):
+        """Vrai tant que l'animation d'impact se joue (il a touché, et le
+        temps écoulé depuis est plus court que l'animation)."""
+        return (self.point_impact is not None
+                and self.temps_impact < len(self.impact) * self.duree_impact)
 
     def progression(self):
         """Part de la portée déjà parcourue : de 0 (départ) à 1 (fin)."""
@@ -283,7 +336,10 @@ class Projectile(Entite):
         if progression > DEBUT_ESTOMPE:
             # Opacité de 255 (opaque) à 0 (invisible) entre DEBUT_ESTOMPE et 1.
             opacite = round(255 * (1 - progression) / (1 - DEBUT_ESTOMPE))
-        position = (self.hitbox.centerx, self.hitbox.centery - self.hauteur)
+        # Centre de l'image : au-dessus de la hitbox, reculé de self.recul px
+        # dans le sens inverse de la direction (0 : centrée sur la hitbox).
+        position = (self.hitbox.centerx - self.direction.x * self.recul,
+                    self.hitbox.centery - self.hauteur - self.direction.y * self.recul)
         return position, numero, opacite
 
     def image_animation(self):
@@ -307,6 +363,7 @@ class Projectile(Entite):
         self.images_jouees += 1
         self.age += dt
         if not self.en_vol:
+            self.temps_impact += dt     # l'impact avance (s'il y en a un)
             # Plus de tête : on pousse du vide, et la traînée s'efface cran
             # après cran (appendleft ajoute au début, le dernier tombe).
             if enregistrer:
@@ -326,15 +383,24 @@ class Projectile(Entite):
                 # self (et pas self.source) : le bouclier regarde d'où arrive
                 # le PROJECTILE. Un tir venant de face est bloqué.
                 cible.recevoir_degats(self.degats, self)
-                if self.effet:
-                    self.effet(self.source, cible)
-                self.en_vol = False
+                self.toucher(cible, etage)
                 return
         # La zone des murs suit le centre de la hitbox.
         self.zone_murs.center = self.hitbox.center
         # lave=False : il vole au-dessus de la lave (salle du dragon).
         if etage.murs_autour(self.zone_murs, lave=False) or self.parcouru >= self.portee:
             self.en_vol = False
+
+    def toucher(self, cible, etage):
+        """La tête a touché `cible` (qui a déjà pris les dégâts) : elle
+        s'arrête, l'animation d'impact commence là où la tête était dessinée,
+        et la fonction quand_touche de l'attaque est appelée (s'il y en a une)."""
+        self.en_vol = False
+        # Là où la HITBOX touche (à la hauteur du dessin), et non le centre de
+        # l'image, qui peut être reculé (decalage).
+        self.point_impact = (self.hitbox.centerx, self.hitbox.centery - self.hauteur)
+        if self.quand_touche:
+            self.quand_touche(self, cible, etage)
 
     def dessiner(self, surface):
         """La traînée d'abord, du plus ancien au plus récent, puis la tête
@@ -351,6 +417,9 @@ class Projectile(Entite):
                 self.dessiner_image(surface, self.planches[k + 1], *etat)
         if self.en_vol and self.visible():
             self.dessiner_image(surface, self.planches[0], *self.etat_tete())
+        if self.impact_en_cours():
+            image = self.impact[int(self.temps_impact / self.duree_impact)]
+            surface.blit(image, image.get_rect(center=self.point_impact))
 
     @staticmethod
     def dessiner_image(surface, planche, position, numero, opacite):

@@ -51,6 +51,7 @@ from jeu.entites.projectile import AttaqueDistance, sprites
 class Dragon(Monstre):
     NOM = "dragon"
     CLASSE = 4
+    BUTIN = False       # seulement de l'XP : la récompense, c'est la fin du donjon
     STATS = STATS_DRAGON
     HITBOX = HITBOX_DRAGON
     ECHELLES = ECHELLES_DRAGON
@@ -175,6 +176,11 @@ class Dragon(Monstre):
         if self.puissance == 1 and self.pv <= self.pv_seuil:
             self.pv = self.pv_seuil
             self.commencer_transition()
+
+    def paralyser(self, duree):
+        """Pendant la transition, il est invincible : pas de paralysie non plus."""
+        if not self.en_transition:
+            super().paralyser(duree)
 
     def commencer_transition(self):
         """Il abandonne ce qu'il faisait (attaque interrompue : son coup ne

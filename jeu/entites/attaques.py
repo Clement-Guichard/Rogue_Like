@@ -174,6 +174,9 @@ class AttaqueContact:
                                     # d'autant (onde du mage, os du squelette)
     cibles: str = "ennemis"         # "ennemis" ou "allies" (le soutien du mage vise les monstres)
     a_distance: bool = False        # monstres : tirée au sort avec les attaques de loin (regard, soutien)
+    son: str | None = None          # bruitage joué au lancement : nom du fichier .wav, rangé à côté de
+                                    # ses sprites (cherché dans Sprites/, voir jeu/sons.py) ; None = muette
+    volume: float = 1.0             # volume de ce bruitage : 0 = muet, 1 = niveau du fichier
 
     def coup(self, image):
         """(numéro du coup, sa Zone) si un coup est actif à cette image, sinon None."""

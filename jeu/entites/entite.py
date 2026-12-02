@@ -5,6 +5,7 @@ joueur, les monstres et les attaques : teinter, phase_coloree, dans_ellipse."""
 
 import pygame
 
+from jeu import sons
 from config import VITESSE_REFERENCE, DUREE_IMAGE_ANIMATION, AFFICHER_ZONES_CONTACT, COULEUR_ZONES_CONTACT
 
 
@@ -22,6 +23,23 @@ def teinter(image, couleur):
     l'animation."""
     copie = image.copy()
     copie.fill(couleur, special_flags=pygame.BLEND_RGB_MAX)
+    return copie
+
+
+def melanger(image, couleur, part):
+    """Copie de `image` dont chaque pixel visible est mélangé avec `couleur` :
+    part 0 = image d'origine, 1 = tout de la couleur (lueur verte ou bleue
+    des potions).
+
+    Deux fill() sur chaque canal (rouge, vert, bleu) :
+      1) BLEND_RGB_MULT par (1 - part) × 255 : le pixel × (1 - part) ;
+      2) BLEND_RGB_ADD de part × couleur : on ajoute la part de la couleur.
+    Résultat : pixel × (1 - part) + couleur × part. « RGB » : la transparence
+    n'est pas touchée, le fond autour du personnage reste invisible."""
+    copie = image.copy()
+    garde = round(255 * (1 - part))
+    copie.fill((garde, garde, garde), special_flags=pygame.BLEND_RGB_MULT)
+    copie.fill(tuple(round(c * part) for c in couleur), special_flags=pygame.BLEND_RGB_ADD)
     return copie
 
 
@@ -142,11 +160,13 @@ class Personnage(Entite):
 
     def commencer_attaque(self, attaque):
         """Commence l'AttaqueContact `attaque` (voir attaques.py) : son animation
-        repart de la première image. Elle avance ensuite avec avancer_attaque."""
+        repart de la première image et son bruitage (s'il en a un) est joué. Elle
+        avance ensuite avec avancer_attaque."""
         self.attaque_en_cours = attaque
         self.coup_en_cours = None
         self.touches = set()
         self.premiere_image()
+        sons.jouer(attaque.son, attaque.volume)
 
     def nombre_images(self, attaque):
         """Nombre d'images de l'animation de `attaque`. Le joueur et les monstres
@@ -245,7 +265,8 @@ class Personnage(Entite):
         planches = self.tirs[attaque][attaque.variante(direction)]   # selon la direction
         etage.projectiles.append(Projectile(self, direction, attaque,
                                             planches, degats, self.hauteur_tir,
-                                            self.demi_corps))
+                                            self.demi_corps, self.tirs[attaque].get("impact", ())))
+        sons.jouer(attaque.son, attaque.volume)     # son du départ (s'il y en a un)
 
     # --- Déplacement ---
 

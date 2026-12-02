@@ -17,6 +17,7 @@ import pygame
 
 from config import (PART_ECRAN, TAILLE_CASE, FPS, DT_MAX, DELAI_CARTE_CHEMINS,
                     MARGE_ABANDON, LARGEUR_ETAGE, HAUTEUR_ETAGE, NB_ETAGES)
+from jeu import sons
 from jeu.entites.items import loot
 from jeu.entites.joueur import Joueur
 from jeu.entites.monstres import separer_monstres
@@ -98,6 +99,7 @@ class Jeu:
             largeur, hauteur = LARGEUR_ETAGE // TAILLE_CASE, HAUTEUR_ETAGE // TAILLE_CASE
         self.etage = Etage(numero, self.rng, self.images,
                            largeur, hauteur, depart, arrivee)
+        sons.jouer_musique(self.etage.musique)     # la musique de l'étage, en boucle
         # Le « monde » : une image de la taille de l'étage entier, où l'on
         # dessine tout (décor, monstres, joueur, projectiles) avec les vraies
         # coordonnées de l'étage. On en recopie ensuite à l'écran la seule
@@ -274,7 +276,10 @@ class Jeu:
                                   if not (getattr(p, "lie_a_la_source", False)
                                           and p.source is not None
                                           and p.source not in self.etage.monstres)]
-        for projectile in self.etage.projectiles:
+        # list(...) : on parcourt une COPIE de la liste. Un projectile qui en
+        # crée un autre en touchant (le couteau-éclair lance son ricochet) l'ajoute
+        # à la vraie liste : le nouveau ne commencera à avancer qu'à l'image suivante.
+        for projectile in list(self.etage.projectiles):
             if not avec_cibles:
                 cibles = []
             elif projectile.source is self.joueur:

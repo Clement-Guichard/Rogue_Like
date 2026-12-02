@@ -24,8 +24,11 @@ from config import (TAILLE_CASE, TAILLE_BLOC, MUR, COULEUR_SOL, TEINTE_SORTIE_FE
                     DUREES_DISPARITION, DUREES_APPARITION, INTERVALLE_COLONNES,
                     LAVE, SOL, DUREE_IMAGE_LAVE, COULEUR_FOND_LAVE,
                     DUREE_EVAPORATION, FONDU_CASE_LAVE, COULEUR_LAVE_REFROIDIE, PROBA_VAPEUR,
-                    DUREE_VAPEUR, MONTEE_VAPEUR, RAYONS_VAPEUR, COULEUR_VAPEUR, OPACITE_VAPEUR)
+                    DUREE_VAPEUR, MONTEE_VAPEUR, RAYONS_VAPEUR, COULEUR_VAPEUR, OPACITE_VAPEUR,
+                    VOLUME_ESCALIER, SON_ENTREE_ESCALIER, SON_ARRIVEE_PORTE)
+from jeu import sons
 from jeu.entites.monstres import Dragon
+from jeu.entites.ricochet import Ricochet
 from jeu.entites.zone import Colonne
 from jeu.images import agrandir
 from jeu.niveau.arene import generer_arene, sans_lave
@@ -62,6 +65,9 @@ class Etage:
         étage, ou touche R de test sans animation) : il sortira d'une porte
         en marchant dans ce sens."""
         self.numero = numero
+        # Musique d'ambiance de l'étage : chemin du fichier depuis le dossier du
+        # jeu (D:\Rogue_Like). Jouée en boucle par Jeu.nouvel_etage (voir sons.py).
+        self.musique = "Musiques d'ambiance/Gouffre.wav" # "Goufre" pour l'instant
         self.largeur = largeur      # en cases (LARGEUR_ETAGE ; salle du dragon : taille de la fenêtre)
         self.hauteur = hauteur
 
@@ -167,6 +173,41 @@ class Etage:
         # la dernière colonne part (repetitions - 1) × l'intervalle après la
         # première, puis joue toute son animation.
         return (repetitions - 1) * INTERVALLE_COLONNES + sum(d for _, d in sprite.sequence)
+
+    def monstres_proches(self, position, rayon, exclus=()):
+        """Les monstres dont le centre de la hitbox est à moins de `rayon` px
+        de `position`, du plus proche au plus éloigné. exclus : monstres à
+        ne pas compter (ceux que le ricochet a déjà touchés).
+        sorted(..., key=...) trie la liste selon la valeur que renvoie la
+        fonction key pour chaque élément : ici, la distance."""
+        x, y = position
+
+        def distance(monstre):
+            mx, my = monstre.hitbox.center
+            return math.hypot(mx - x, my - y)
+
+        proches = [m for m in self.monstres if m not in exclus and distance(m) <= rayon]
+        return sorted(proches, key=distance)
+
+    def ligne_degagee(self, a, b, pas=4):
+        """Vrai si aucun mur (roche) ne coupe le segment de a à b (points en
+        px, au niveau du sol). On regarde un point tous les `pas` px : le long
+        du segment, le point d'avancement t va de 0 (en a) à 1 (en b). La lave
+        ne bloque pas (lave=False) : l'éclair passe au-dessus."""
+        (ax, ay), (bx, by) = a, b
+        n = max(1, int(math.hypot(bx - ax, by - ay) // pas))
+        for i in range(n + 1):
+            t = i / n
+            if self.est_solide(*case_du_point(ax + (bx - ax) * t, ay + (by - ay) * t), lave=False):
+                return False
+        return True
+
+    def ricochet(self, premier, source, degats, impact, depart=None, effet=None):
+        """Ricochet électrique du couteau-éclair, à appeler là où le couteau
+        touche son premier monstre (`premier`). Voir jeu/entites/ricochet.py.
+        Le Ricochet est rangé avec les projectiles : Jeu le fait avancer et
+        le dessine comme eux."""
+        self.projectiles.append(Ricochet(self, premier, source, degats, impact, depart, effet))
 
     # --- Salle du dragon : la lave ---
 
@@ -447,6 +488,7 @@ class Etage:
         l'escalier. L'animation dépend du côté d'ouverture de l'escalier
         (de dos pour un escalier ouvert en bas…), pas de là d'où il vient."""
         self.commencer_animation(joueur, "disparition", self.sens_entree)
+        sons.jouer(SON_ENTREE_ESCALIER, VOLUME_ESCALIER)    # des pas qui s'éloignent
 
     def commencer_apparition(self, joueur):
         """Le joueur arrive : on le place devant la porte, tourné dans le sens
@@ -463,6 +505,7 @@ class Etage:
         joueur.attaque_en_cours = None
         joueur.en_lancer = joueur.protege = False
         self.commencer_animation(joueur, "apparition", sens)
+        sons.jouer(SON_ARRIVEE_PORTE, VOLUME_ESCALIER)      # des pas qui se rapprochent
 
     def avancer_animation(self, dt):
         """Fait avancer l'animation en cours. Renvoie son genre quand elle se

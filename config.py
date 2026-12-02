@@ -87,9 +87,24 @@ MEMOIRE_DOUBLE_APPUI = 0.3    # s : un double appui fait pendant une esquive (ou
                               # aussi longtemps, et l'esquive suivante part dès que possible
 ESQUIVE_INVINCIBLE = False    # True : aucun dégât pendant une esquive
 
-# --- Course : hors combat, après DELAI_COURSE s de marche sans s'arrêter, il va plus vite ---
+# --- Course : après DELAI_COURSE s de marche sans s'arrêter (en combat ou non), il va plus vite ---
 DELAI_COURSE = 1.0            # s de marche continue avant de courir
 FACTEUR_COURSE = 1.5          # vitesse (et rythme de l'animation de marche) multipliés par ce facteur
+
+# --- Rythme de la marche du joueur ---
+# Durée (s) de chaque image de marche, par planche. De profil : 6 images de
+# 0,15 s. De face et de dos il n'y a que 5 images : à 0,15 s chacune, les pas
+# tombaient à 0,30 puis 0,45 s (il boitait). Les images d'appui (pied posé)
+# et la suivante durent donc un peu plus : le tour dure 0,9 s partout, avec un
+# pas toutes les 0,45 s dans les 4 directions (0,30 s en course).
+DUREES_IMAGES_MARCHE = {
+    "droite": (0.15, 0.15, 0.15, 0.15, 0.15, 0.15),
+    "gauche": (0.15, 0.15, 0.15, 0.15, 0.15, 0.15),
+    "face": (0.15, 0.225, 0.225, 0.15, 0.15),
+    "dos": (0.225, 0.225, 0.15, 0.15, 0.15),
+}
+# Images où un pied touche le sol (mesurées sur les planches) : un bruit de pas y est joué.
+IMAGES_APPUI_MARCHE = {"droite": (1, 4), "gauche": (1, 4), "face": (1, 3), "dos": (0, 2)}
 
 # --- Loot (page 2 du document de Clément) ---
 # Ce que laisse un monstre dépend du produit C × T (classe × type) :
@@ -162,7 +177,10 @@ COUTS_PM_TECHNIQUES = {"lame": 10, "tourbillon": 10, "ruee": 10, "eclairs": 10}
 ZONE_TECHNIQUE_BAS = 25
 # Lame de lumière (1 coup, images 13-14) : rectangle devant lui.
 PORTEE_LAME = 160             # px : de son axe au bout du croissant (épée normale : 45)
-HAUT_LAME = 175               # px au-dessus de ses pieds (haut du croissant)
+# Le croissant n'est que la traînée du geste : aux images 13-14, la lame est déjà
+# retombée au sol devant lui (de ses mains, ~33 px au-dessus des pieds, à la pointe,
+# ~10 px dessous). La zone ne couvre que cette lame posée (175 avant le 02/12).
+HAUT_LAME = 40                # px au-dessus de ses pieds
 # Tourbillon (2 coups : un par tour) : ellipse au sol centrée sur ses pieds.
 RAYON_TOURBILLON = (90, 40)   # px : demi-largeur (bout de la lame), demi-hauteur (cercle vu en perspective)
 # Ruée offensive (1 coup, pendant la ruée) : rectangle devant lui, qui avance avec lui.
@@ -186,8 +204,18 @@ HITBOX_COUTEAU = 2            # hitbox du couteau lancé × 2 (l'image garde sa 
 # fin. S maintenue : elle recommence aussitôt. Cadence = 2 × DUREE_IMAGE_LANCER.
 DUREE_IMAGE_LANCER = 0.15     # s par image : un couteau toutes les 0,3 s
 
+# --- Couteau-éclair (S + 3) : ricochet électrique (voir jeu/entites/ricochet.py) ---
+# Après le premier monstre touché, l'éclair saute au plus proche pas encore touché.
+RAYON_RICOCHET = 220          # px : distance maximale d'un saut (entre les centres des hitbox)
+REBONDS_RICOCHET = 3          # nombre de sauts au plus (après le premier monstre)
+INTERVALLE_RICOCHET = 0.15    # s entre deux sauts
+FORCES_ARC = (1, 1, 0.6, 0.3) # opacité de l'arc à chacune de ses images (il pâlit puis disparaît)
+DUREE_IMAGE_ARC = 0.05        # s par image de l'arc (4 images : 0,2 s)
+DUREE_IMAGE_IMPACT_ECLAIR = 0.05  # s par image de la décharge (Eclair_Impact, 5 images)
+
 # --- Monstres (tous types) ---
-# Statistiques tirées du document « Statistiques monstres » de Clément.
+# Statistiques tirées du document « Statistiques monstres » de Clément
+# (version V2 du 02/12 : plus de PV, moins de défense, rythmes revus).
 # Chaque espèce a une CLASSE (1 à 4) et plusieurs TYPES (1 à 4, appelés
 # « puissance » dans le code). Pour chaque type, STATS_… donne :
 #   (PV, défense, dégâts propres, vitesse, rythme)
@@ -258,12 +286,54 @@ HITBOX_PROJECTILE = (12, 12)  # px à l'écran pour une taille de 1, au niveau d
 DEBUT_ESTOMPE = 0.6           # part de la portée à partir de laquelle il devient transparent
 ECHELLE_PROJECTILES = 2       # agrandissement des images du pack (entier : pixels nets)
 
+# --- Tirs spéciaux du joueur (S + un chiffre ; voir jeu/entites/tirs_speciaux.py) ---
+# Ils coûtent des PM (sans assez de PM, rien ne part) et pas de couteau.
+# Dégâts : ceux du tir + ceux du joueur, comme pour le couteau normal.
+COUTS_PM_TIRS = {"eventail": 10, "couronne": 10, "comete": 10, "eclair": 10}
+DEGATS_TIRS = {"eventail": 6, "couronne": 6, "comete": 12, "eclair": 8}
+# Couteau météore (S + 1) : un couteau en comète, qui explose sur le premier
+# monstre touché (l'explosion est seulement dessinée : un seul monstre blessé).
+PORTEE_COMETE = 450                       # px
+VITESSE_COMETE = VITESSE_TIR * 1.5        # 1,5 fois le couteau normal : 506 px/s
+DUREE_IMAGE_EXPLOSION_COMETE = 0.075      # s par image de l'explosion (10 images : 0,75 s)
+DECALAGE_COMETE = 12                      # px de l'avant de l'image au centre de la hitbox : la lame
+# Tirs multiples : NB projectiles répartis sur ANGLE degrés (voir TirSpecial.directions).
+# Éventail (S + 3) : 5 lames de lumière sur 90°. (Valeurs PROVISOIRES : PM, dégâts,
+# portée et vitesse reprises de l'étage miniature, à donner par Clément.)
+ANGLE_EVENTAIL = 90
+NB_LAMES_EVENTAIL = 5
+PORTEE_EVENTAIL = 260                     # px
+VITESSE_EVENTAIL = 440 / VITESSE_REFERENCE  # 440 px/s
+# Couronne (S + 5) : 6 lames sur 360°. Pendant leurs 2 tours autour de lui, elles
+# blessent au contact (DEGATS_CONTACT_COURONNE + dégâts du joueur, une fois par tour)
+# dans l'ellipse au sol RAYONS_COURONNE (rx, ry) centrée sur ses pieds. (PROVISOIRE.)
+ANGLE_COURONNE = 360
+NB_LAMES_COURONNE = 6
+PORTEE_COURONNE = 200                     # px
+VITESSE_COURONNE = 440 / VITESSE_REFERENCE  # 440 px/s
+DEGATS_CONTACT_COURONNE = 6
+RAYONS_COURONNE = (66, 44)                # orbite des lames (42 × 20) + longueur d'une lame (24)
+# Couteau-éclair (S + 2) : au premier monstre touché, l'éclair ricoche
+# (réglages du ricochet : RAYON_RICOCHET… plus haut) ; chaque monstre touché est paralysé.
+PORTEE_COUTEAU_ECLAIR = 450               # px
+VITESSE_COUTEAU_ECLAIR = VITESSE_TIR * 1.5  # 1,5 fois le couteau normal : 506 px/s
+PARALYSIE_COUTEAU_ECLAIR = 2.0            # s pendant lesquelles un monstre touché est figé
+# Monstre paralysé : son image est mélangée avec le bleu de la magie du joueur
+# (0 = image normale, 1 = tout bleu), tant que dure la paralysie.
+COULEUR_PARALYSIE = (80, 160, 255)
+PART_COULEUR_PARALYSIE = 0.45
+# ... et de petits éclairs crépitent sur lui (dessinés comme l'arc du ricochet) :
+# NB_ECLAIRS_PARALYSIE arcs de 6 à 12 px, qui changent de place toutes les
+# PERIODE_ECLAIRS_PARALYSIE s.
+NB_ECLAIRS_PARALYSIE = 3
+PERIODE_ECLAIRS_PARALYSIE = 0.08
+
 # --- Slimes (classe 1) : mini, moyen, gros, gros slime de feu ---
 STATS_SLIME = {               # type: (PV, défense, dégâts propres, vitesse, rythme)
-    1: (6, 3, 0, 0.2, 2),
-    2: (10, 3, 0, 0.2, 2),
-    3: (12, 3, 0, 0.2, 2),
-    4: (15, 3, 0, 0.4, 2),
+    1: (20, 0, 0, 0.2, 1.5),
+    2: (30, 0, 0, 0.2, 1.5),
+    3: (40, 1, 0, 0.2, 1.5),
+    4: (40, 1, 0, 0.4, 1.5),
 }
 DEGATS_CONTACT_SLIME = {1: 2, 2: 3, 3: 5, 4: 7}   # type: dégâts de son attaque au contact
 DEGATS_TIR_SLIME = {3: 5, 4: 7}                   # type: dégâts de son tir
@@ -281,9 +351,9 @@ VITESSES_TIR_SLIME = {3: 350 / VITESSE_REFERENCE, 4: 450 / VITESSE_REFERENCE}   
 
 # --- Basilics (classe 1) : marron, bleu, bleu aux yeux rouges ---
 STATS_BASILIC = {               # type: (PV, défense, dégâts propres, vitesse, rythme)
-    1: (10, 3, 0, 0.4, 2.5),
-    2: (12, 3, 0, 0.4, 2.5),
-    3: (15, 3, 0, 0.6, 2),
+    1: (20, 0, 0, 0.4, 3),
+    2: (25, 0, 0, 0.4, 3),
+    3: (30, 1, 0, 0.6, 2.5),
 }
 DEGATS_TIR_BASILIC = {1: 4, 2: 5, 3: 7}           # type: dégâts de son tir
 HITBOX_BASILIC = (15, 8)      # px du pack : base du corps (image 25 × 25)
@@ -330,9 +400,9 @@ TEINTE_PIERRE = (205, 214, 232)    # teinte gris bleuté posée sur le joueur p�
 
 # --- Fantômes (classe 2) : gris, noir, gros noir ---
 STATS_FANTOME = {               # type: (PV, défense, dégâts propres, vitesse, rythme)
-    1: (9, 6, 0, 0.4, 2.5),
-    2: (12, 6, 0, 0.4, 2.5),
-    3: (15, 7, 0, 0.4, 2),
+    1: (20, 1, 0, 0.4, 3),
+    2: (25, 1, 0, 0.4, 3),
+    3: (30, 2, 0, 0.4, 2.5),
 }
 DEGATS_TIR_FANTOME = {1: 5, 2: 7, 3: 9}           # type: dégâts de son tir (laser du T3)
 HITBOX_FANTOME = (12, 7)      # px du pack : base du corps (image 19 × 28)
@@ -364,10 +434,10 @@ DELAI_VISEE_LASER_CHARGE = 1.0                    # s après le début de la cha
 
 # --- Squelettes (classe 2) : petit, couronné or, couronné bleu, bleu aux yeux rouges ---
 STATS_SQUELETTE = {               # type: (PV, défense, dégâts propres, vitesse, rythme)
-    1: (12, 3, 0, 0.6, 1.5),
-    2: (15, 3, 0, 0.6, 1.5),
-    3: (17, 4, 0, 0.6, 1.5),
-    4: (19, 4, 0, 0.6, 1.5),
+    1: (20, 1, 0, 0.6, 1),
+    2: (25, 1, 0, 0.6, 1),
+    3: (30, 2, 0, 0.6, 1),
+    4: (30, 2, 0, 0.6, 1),
 }
 DEGATS_CONTACT_SQUELETTE = {1: 4, 2: 5, 3: 6, 4: 8}   # type: dégâts de son attaque au contact
 DEGATS_TIR_SQUELETTE = {3: 6, 4: 8}                   # type: dégâts de son tir
@@ -398,9 +468,9 @@ DECALAGE_BAS_OS_SQUELETTE = {3: 13, 4: 14}   # px du dessin : la planche dépass
 
 # --- Minotaures (classe 3) : marron, bleu, rouge ---
 STATS_MINOTAURE = {               # type: (PV, défense, dégâts propres, vitesse, rythme)
-    1: (17, 5, 0, 0.6, 2.5),
-    2: (19, 6, 0, 0.6, 2.5),
-    3: (22, 7, 0, 0.6, 2.5),
+    1: (30, 2, 0, 0.6, 2),
+    2: (40, 2, 0, 0.6, 2),
+    3: (50, 2, 0, 0.6, 2),
 }
 DEGATS_HACHE_MINOTAURE = {1: 7, 2: 10, 3: 15}     # type: dégâts du coup de hache
 DEGATS_TIR_MINOTAURE = {2: 10, 3: 15}             # type: dégâts de son tir
@@ -434,8 +504,8 @@ DEGATS_TOURBILLON_MINOTAURE = 5   # dégâts de chaque coup (6 coups : 30 au max
 # Sprites : Mage/Mage1/ (sprMage<t>, Mage<t>_AtkContact, Mage<t>_SceauFeu, Mage<t>_LancerSceau).
 # Pas de type 2 : les apparitions ne gardent que les types 1 et 3 (voir apparitions.py).
 STATS_MAGE = {                # type: (PV, défense, dégâts propres, vitesse, rythme)
-    1: (15, 4, 0, 0.6, 2.5),
-    3: (20, 5, 0, 0.6, 2),
+    1: (20, 2, 0, 0.6, 2.5),
+    3: (30, 2, 0, 0.6, 2),
 }
 HITBOX_MAGE = (14, 6)         # px du dessin : sous l'anneau d'air (image 34 × 40)
 ECHELLES_MAGE = {1: 2, 3: 2.25}
@@ -647,3 +717,98 @@ BARRE_VIE_MONSTRES = (20, 2, 5)
 BARRE_VIE_DRAGON = (50, 4, 2)
 MARGE_BARRE_VIE = 3               # px entre le haut du dessin du monstre et sa barre
 COULEUR_BARRE_VIE = (220, 30, 30)
+
+# --- Musique d'ambiance ---
+# Volume de la musique des étages, de 0 (muette) à 1 (niveau du fichier).
+# Les fichiers sont déjà fabriqués 3 à 4 fois moins forts que les bruitages.
+VOLUME_MUSIQUE = 0.2
+
+# --- Volumes des bruitages ---
+# De 0 (muet) à 1 (niveau du fichier .wav).
+VOLUME_EPEE = 0.2                 # coup d'épée (souffle, Armure_normale/AtaquesContact/AtkContact/AtaqueDroite.wav)
+VOLUME_TOUCHE = 0.1               # cri du joueur quand il est touché (CriTouche.wav, voir SON_TOUCHE)
+VOLUME_IMPOSSIBLE = 0.6           # action impossible : double toc (ActionImpossible.wav, voir SON_IMPOSSIBLE)
+VOLUME_POTION_VIE = 0.3           # potion de vie (voir SON_POTION_VIE)
+VOLUME_POTION_MANA = 0.3          # potion de mana (voir SON_POTION_MANA)
+VOLUME_PAS = 0.2                  # bruits de pas du joueur (voir SON_PAS)
+VOLUME_ESQUIVE = 0.2              # esquive du joueur (Esquive_DE.wav, voir SON_ESQUIVE)
+VOLUME_ESCALIER = 0.4             # entrée dans l'escalier et arrivée par la porte (voir SON_ENTREE_ESCALIER) ; 0.2 = comme VOLUME_PAS
+VOLUME_COUTEAU = 0.15               # lancer de couteau (LancerCouteau_DT_1..3.wav, voir SON_COUTEAU)
+# Techniques au contact (A + 1 à 4), une valeur par technique :
+#   lame = LameDeLumiere.wav, tourbillon = Tourbillon.wav,
+#   ruee = RueeOffensive.wav, eclairs = DechainementEclairs.wav
+VOLUMES_TECHNIQUES = {"lame": 0.6, "tourbillon": 0.8, "ruee": 0.6, "eclairs": 0.9}
+
+# Nombre de sons qui peuvent jouer en même temps (pygame en prévoit 8) : les
+# pas durent ≈ 1 s avec leur écho et se chevauchent, surtout en course.
+NB_CANAUX_SONS = 16
+
+# --- Pas du joueur (version DA : botte sur roche, écho de caverne moyen) ---
+# Le DÉBUT du nom des fichiers : Armure_normale/DeplacementsEtActions/Pas/
+# Pas_DA_1.wav à Pas_DA_<NB_SONS_PAS>.wav, 4 variantes du même pas, tirées au
+# hasard (jamais deux fois la même de suite) pour que la marche ne sonne pas
+# « mécanique ». Le pas est joué aux images de IMAGES_APPUI_MARCHE.
+SON_PAS = "Pas_DA"
+NB_SONS_PAS = 4
+
+# --- Esquive du joueur (version DE : « petite ruée ») ---
+# Appui du pied au sol, puis souffle qui monte et retombe sur un grondement
+# grave, avec l'écho des pas. Joué au début de chaque esquive.
+# Fichier : Armure_normale/DeplacementsEtActions/Esquives/Esquive_DE.wav
+SON_ESQUIVE = "Esquive_DE.wav"
+
+# --- Escalier et porte (versions DR / DS) ---
+# Des pas DA de plus en plus lointains (plus faibles, étouffés, un peu plus
+# d'écho) : à l'entrée ils s'éloignent (le joueur s'enfonce), à l'arrivée ils
+# se rapprochent jusqu'à un pas DA normal. Calés sur DUREES_DISPARITION et
+# DUREES_APPARITION (0,96 s). Joués par Etage.commencer_disparition / _apparition.
+# Fichiers : Armure_normale/DeplacementsEtActions/Escalier/
+SON_ENTREE_ESCALIER = "EntreeEscalier_DR.wav"
+SON_ARRIVEE_PORTE = "ArriveePorte_DS.wav"
+
+# --- Lancer de couteau (version DT : « souffle sec ») ---
+# Souffle bref qui monte (300 -> 1 200 Hz en 0,12 s) sans redescendre : le
+# couteau s'en va. Écho des pas. Joué quand le couteau part (fin de
+# l'animation de lancer). Un tuple de plusieurs fichiers = des variantes :
+# sons.jouer en tire une au hasard, jamais deux fois la même de suite (S
+# maintenue : un couteau toutes les 0,3 s, sans effet « mitraillette »).
+# Fichiers : Armure_normale/AtaquesDistance/AtkDistance/ (communs aux 3 armures)
+SON_COUTEAU = ("LancerCouteau_DT_1.wav", "LancerCouteau_DT_2.wav", "LancerCouteau_DT_3.wav")
+
+# --- Cri du joueur quand il est touché ---
+# Fichier rangé dans Sprites/ (cherché par son nom, comme les bruitages) :
+# Armure_normale/DeplacementsEtActions/CriTouche.wav ("01. damage grunt male"
+# de VoiceBosch, CC-BY-SA 4.0, 1 demi-ton plus grave et raccourci à 0,3 s : version AZ).
+SON_TOUCHE = "CriTouche.wav"
+# Écart minimal entre deux cris (s) : plusieurs coups rapprochés (monstres
+# groupés, colonnes) ne donnent qu'un cri, au lieu d'un cri haché.
+ECART_CRIS_TOUCHE = 0.4
+
+# --- Action impossible (version BJ : double toc sourd, 0,23 s) ---
+# Joué quand une action ne peut pas se faire : S sans couteau, technique sans
+# assez de PM, D / F alors que la jauge est pleine, la réserve vide ou qu'il
+# est pétrifié. Fichier : Armure_normale/DeplacementsEtActions/ActionImpossible.wav
+SON_IMPOSSIBLE = "ActionImpossible.wav"
+# Écart minimal entre deux « toc » (s) : touche S ou A + chiffre gardée
+# enfoncée = un toc toutes les ECART_IMPOSSIBLE s, pas un à chaque image.
+ECART_IMPOSSIBLE = 0.5
+
+# --- Potions : soin PROGRESSIF ---
+# La barre remonte de VITESSE_SOIN points par seconde (une grande potion de
+# 50 PV : 50 / 30 = 1,67 s). Le joueur clignote pendant tout le soin.
+VITESSE_SOIN = 30
+# Son des potions : le DÉBUT du nom de ses fichiers. Une série de fichiers
+# par son, dans Armure_normale/DeplacementsEtActions/Potions/<nom>/ :
+# <nom>_01.wav à <nom>_12.wav, le n° = nombre de notes de la mélodie (une
+# note toutes les DUREE_NOTE_POTION s), donc la durée du soin.
+#   vie  : "SoinVie_CG"  (mélodie nette)  ou "SoinVie_CU"  (mélodie plus fondue)
+#   mana : "SoinMana_CH" (mélodie nette)  ou "SoinMana_CV" (mélodie plus fondue)
+SON_POTION_VIE = "SoinVie_CG"
+SON_POTION_MANA = "SoinMana_CH"
+NB_SONS_POTION = 12               # fichiers par son (12 notes = 1,8 s = 54 points à 30 /s)
+DUREE_NOTE_POTION = 0.15          # s entre deux notes (= une phase du clignotement)
+# Clignotement pendant le soin : phases de PERIODE_CLIGNOTEMENT_SOIN s,
+# une sur deux colorée ; couleur mélangée à PART_COULEUR_SOIN (0 à 1) au dessin.
+COULEUR_SOIN = {"vie": (80, 255, 110), "mana": (80, 160, 255)}
+PART_COULEUR_SOIN = 0.55
+PERIODE_CLIGNOTEMENT_SOIN = 0.15

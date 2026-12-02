@@ -34,6 +34,7 @@ monstre.mettre_a_jour() sans savoir de quel type est le monstre, et chaque
 type réagit à sa façon.
 """
 
+import math
 import random
 
 import pygame
@@ -44,12 +45,15 @@ from config import (TAILLE_CASE, MARGE_ABANDON,
                     DISTANCES_TIR_REPLI, FACTEUR_VITESSE_RECUL, IMMOBILISATION_TOUCHE,
                     DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT, COULEUR_TOUCHE,
                     DUREE_LUEUR_RENFORT, PERIODE_LUEUR_RENFORT, COULEUR_RENFORT,
+                    COULEUR_PARALYSIE, PART_COULEUR_PARALYSIE,
+                    NB_ECLAIRS_PARALYSIE, PERIODE_ECLAIRS_PARALYSIE,
                     APPROCHE_FACE, POIDS_ALIGNEMENT, DUREE_IMAGE_MORT, ECHELLE_PROJECTILES, PORTEE_MONSTRES,
                     BARRE_VIE_MONSTRES, MARGE_BARRE_VIE, COULEUR_BARRE_VIE)
 from jeu.entites.attaques import AttaqueContact, AttaqueZone, Variantes, coups_autour
 from jeu.entites.depouille import Depouille
-from jeu.entites.entite import Personnage, phase_coloree, teinter
+from jeu.entites.entite import Personnage, phase_coloree, teinter, melanger
 from jeu.entites.projectile import AttaqueDistance, sprites, trajectoire_touche
+from jeu.entites.ricochet import dessiner_arc
 from jeu.entites.zone import SpriteAuSol
 from jeu.images import agrandir, miroir
 from jeu.niveau.grille import VOISINES_8, case_du_point, centre_case, prochaine_case
@@ -154,6 +158,7 @@ class Monstre(Personnage):
     NOM = ""            # clé de ses images dans images.py, ex. "slime"
     DUREES_MORT = None  # durée de chaque image de sa mort (None = DUREE_IMAGE_MORT pour toutes)
     CLASSE = 0          # 1 à 4 : sert au tirage des apparitions
+    BUTIN = True        # False : il ne laisse que de l'XP, pas d'objets (voir items.loot)
     STATS = {}          # type: (PV, défense, dégâts, vitesse) ; ses clés
                         # sont les types qui existent pour l'espèce
     HITBOX = (0, 0)     # (largeur, hauteur) en pixels DU PACK
@@ -188,6 +193,7 @@ class Monstre(Personnage):
         super().__init__(centre, largeur, hauteur, vitesse, pv, defense)
         self.recharge = 0.0             # secondes avant de pouvoir refrapper
         self.immobile = 0.0             # secondes pendant lesquelles il reste sur place (après certains tirs, ou touché)
+        self.paralyse = 0.0             # secondes pendant lesquelles il est figé (couteau-éclair, voir paralyser)
         self.clignotement = 0.0         # secondes de clignotement rouge restantes (après un coup reçu)
         self.lueur_renfort = 0.0        # secondes de lueur violette restantes (renforcé par un mage)
         self.en_chasse = False          # poursuit-il le joueur ?
@@ -313,6 +319,13 @@ class Monstre(Personnage):
     def vers(self, cible):
         """Vecteur qui va du centre du monstre au centre de la `cible`."""
         return pygame.Vector2(cible.hitbox.center) - pygame.Vector2(self.hitbox.center)
+
+    def paralyser(self, duree):
+        """Paralysie (couteau-éclair) : pendant `duree` s, il est figé : il ne
+        bouge plus, n'attaque plus, ne s'anime plus (une attaque commencée
+        reprend là où elle en était). max() : une paralysie plus longue déjà
+        en cours est gardée. Il peut toujours prendre des coups."""
+        self.paralyse = max(self.paralyse, duree)
 
     def bloquer(self, duree):
         """Après le lancement d'une attaque de loin qui dure `duree` s (colonne,
@@ -604,6 +617,12 @@ class Monstre(Personnage):
         """Une image de jeu pour ce monstre : décider s'il poursuit le joueur,
         se déplacer, s'animer, attaquer. `obstacles` : hitbox du joueur et
         des autres monstres, qu'il ne traverse pas."""
+        # Paralysé : tout est figé, sauf les comptes à rebours de la
+        # paralysie et du clignotement rouge (un coup reçu le fait clignoter).
+        if self.paralyse > 0:
+            self.paralyse = max(0.0, self.paralyse - dt)
+            self.decompter_lueurs(dt)
+            return
         case = self.case_sur_carte(carte)
         distance = carte.get(case)      # en pas ; None = trop loin
 
@@ -848,6 +867,8 @@ class Monstre(Personnage):
         image = images[self.image_courante]
         if self.en_rouge():
             image = teinter(image, COULEUR_TOUCHE)
+        elif self.paralyse > 0:         # paralysé (couteau-éclair) : bleuté tant que ça dure
+            image = melanger(image, COULEUR_PARALYSIE, PART_COULEUR_PARALYSIE)
         elif self.en_violet():          # renforcé par un mage (le rouge passe avant)
             image = teinter(image, COULEUR_RENFORT)
         position = image.get_rect(midbottom=(self.hitbox.centerx,
@@ -855,8 +876,27 @@ class Monstre(Personnage):
         if self.attaque_en_cours:       # image qui déborde sous les pieds (onde du mage, os)
             position.y += round(self.attaque_en_cours.decalage_bas * self.echelle)
         surface.blit(image, position)
+        if self.paralyse > 0:
+            self.dessiner_eclairs_paralysie(surface, image, position)
         self.dessiner_zone_attaque(surface)     # seulement si AFFICHER_ZONES_CONTACT
         self.dessiner_barre_vie(surface)
+
+    def dessiner_eclairs_paralysie(self, surface, image, position):
+        """Petits éclairs qui crépitent sur le monstre paralysé : NB_ECLAIRS_PARALYSIE
+        arcs de 6 à 12 px (dessinés comme l'arc du ricochet), qui partent de
+        points tirés au hasard sur son dessin, dans des directions au hasard.
+        La graine du tirage change toutes les PERIODE_ECLAIRS_PARALYSIE s : les
+        éclairs sautent d'un endroit à l'autre. id(self) dans la graine : deux
+        monstres paralysés en même temps n'ont pas les mêmes éclairs."""
+        corps = image.get_bounding_rect(min_alpha=128).move(position.x, position.y)
+        tirage = int(self.paralyse / PERIODE_ECLAIRS_PARALYSIE)
+        rng = random.Random(id(self) * 1000 + tirage)
+        for _ in range(NB_ECLAIRS_PARALYSIE):
+            a = (rng.uniform(corps.left, corps.right), rng.uniform(corps.top, corps.bottom))
+            angle = rng.uniform(0, 2 * math.pi)
+            longueur = rng.uniform(6, 12)
+            b = (a[0] + math.cos(angle) * longueur, a[1] + math.sin(angle) * longueur)
+            dessiner_arc(surface, a, b, rng.randrange(10 ** 6), 1)
 
     def dessiner_barre_vie(self, surface):
         """Barre rouge au-dessus du dessin : elle perd 1 px tous les

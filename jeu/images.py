@@ -458,5 +458,23 @@ def charger_images():
                charger_planche(chemin_joueur(dossier, couteau),
                                echelle=ECHELLE_COUTEAUX, nombre_images=4)
                for armure, (dossier, _, couteau) in ARMURES.items()},
+            # Tirs spéciaux du joueur (voir tirs_speciaux.py), armure normale,
+            # à la taille du dessin (comme le chevalier) :
+            # couteau-éclair (4 images, pointe à droite) et sa décharge (5 images).
+            # Couteau météore (4 images de 100 × 30, pointe à droite) et son explosion (10 images).
+            "couteau_comete": charger_planche(chemin_joueur("Armure_normale", "Comete_Projectile.png"),
+                                              echelle=ECHELLE_JOUEUR, nombre_images=4),
+            "couteau_comete_impact": charger_planche(chemin_joueur("Armure_normale", "Explosion.png"),
+                                                     echelle=ECHELLE_JOUEUR, nombre_images=10),
+            # Lame de lumière (4 images de 42 × 15, pointe à droite) et son impact
+            # (5 images de 32 × 32) : éventail et couronne.
+            "lame_lumiere": charger_planche(chemin_joueur("Armure_normale", "LameLumiere_Projectile.png"),
+                                            echelle=ECHELLE_JOUEUR, nombre_images=4),
+            "petit_impact": charger_planche(chemin_joueur("Armure_normale", "Petit_Impact.png"),
+                                            echelle=ECHELLE_JOUEUR, nombre_images=5),
+            "couteau_eclair": charger_planche(chemin_joueur("Armure_normale", "Eclair_Projectile.png"),
+                                              echelle=ECHELLE_JOUEUR, nombre_images=4),
+            "couteau_eclair_impact": charger_planche(chemin_joueur("Armure_normale", "Eclair_Impact.png"),
+                                                     echelle=ECHELLE_JOUEUR, nombre_images=5),
         },
     }

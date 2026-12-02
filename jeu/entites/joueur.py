@@ -9,8 +9,8 @@ offensive, déchaînement d'éclairs ; voir techniques.py). Plus tard,
 S + chiffre = tirs spéciaux.
 Deux appuis rapides sur une flèche = esquive (en combat : pas chassé dans
 les 4 directions sans se retourner ; hors combat : rien).
-Hors combat, après DELAI_COURSE s de marche sans s'arrêter, il court
-(vitesse × FACTEUR_COURSE).
+Après DELAI_COURSE s de marche sans s'arrêter (en combat comme hors
+combat), il court : vitesse, animation et pas × FACTEUR_COURSE.
 
 Ses planches d'images (voir images.py) : marche dans 4 sens (droite,
 gauche, face, dos) ; attaque, lancer et protection vers la droite et vers
@@ -18,23 +18,35 @@ la gauche. À chaque image du jeu, on choisit la planche selon ce qu'il fait
 et le sens où il regarde, puis l'image courante dans cette planche.
 """
 
+import math
+import random
+
 import pygame
 
 from config import (SOIN_POTIONS, MANA_POTIONS, TAILLES_POTIONS, RESERVE_POTIONS_MAX,
                     HITBOX_JOUEUR, ECHELLE_JOUEUR, VITESSE_JOUEUR, PV_JOUEUR, PM_JOUEUR,
                     JOUEUR_INVINCIBLE, XP_MAX, XP_ARMURE_ANTHRACITE, XP_ARMURE_DOREE, DEGATS_BASE_JOUEUR, XP_PAR_DEGAT,
                     DEFENSE_PAR_ARMURE,
-                    HAUTEUR_CASQUE, DUREE_IMAGE_ANIMATION,
+                    HAUTEUR_CASQUE,
                     COUTEAUX_DEPART, DEGATS_COUTEAU, PORTEE_COUTEAU, HITBOX_COUTEAU,
                     DUREE_IMAGE_LANCER, DUREE_IMAGE_TRANSITION, IMAGE_CHANGEMENT_ARMURE,
                     TEINTE_PIERRE,
                     DELAI_DOUBLE_APPUI, DUREE_IMAGE_ESQUIVE, DISTANCE_ESQUIVE,
                     VITESSES_ESQUIVE, RECHARGE_ESQUIVE, ESQUIVE_INVINCIBLE, DELAI_COURSE, FACTEUR_COURSE,
                     MEMOIRE_DOUBLE_APPUI, DUREE_IMAGE_MORT_JOUEUR,
-                    DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT, COULEUR_TOUCHE)
+                    DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT, COULEUR_TOUCHE,
+                    SON_TOUCHE, VOLUME_TOUCHE, ECART_CRIS_TOUCHE,
+                    SON_IMPOSSIBLE, VOLUME_IMPOSSIBLE, ECART_IMPOSSIBLE,
+                    VITESSE_SOIN, SON_POTION_VIE, SON_POTION_MANA, VOLUME_POTION_VIE, VOLUME_POTION_MANA,
+                    NB_SONS_POTION, DUREE_NOTE_POTION, COULEUR_SOIN, PART_COULEUR_SOIN,
+                    PERIODE_CLIGNOTEMENT_SOIN,
+                    DUREES_IMAGES_MARCHE, IMAGES_APPUI_MARCHE, SON_PAS, NB_SONS_PAS, VOLUME_PAS,
+                    SON_ESQUIVE, VOLUME_ESQUIVE, SON_COUTEAU, VOLUME_COUTEAU)
+from jeu import sons
 from jeu.entites.techniques import EPEE, TECHNIQUES, REPERES_TECHNIQUES
+from jeu.entites.tirs_speciaux import TIRS_SPECIAUX
 from jeu.entites.depouille import Depouille
-from jeu.entites.entite import Personnage, phase_coloree, teinter
+from jeu.entites.entite import Personnage, phase_coloree, teinter, melanger
 from jeu.entites.projectile import AttaqueDistance, sprites
 
 # Le couteau lancé : une attaque à distance comme celles des monstres.
@@ -43,7 +55,8 @@ from jeu.entites.projectile import AttaqueDistance, sprites
 # Un couteau par armure, aux couleurs de l'armure : seules les images changent
 # ("couteau", "couteau_anthracite", "couteau_doree" : voir images.py).
 COUTEAU_PAR_ARMURE = {armure: AttaqueDistance(sprites(cle), portee=PORTEE_COUTEAU, degats=DEGATS_COUTEAU,
-                                              agrandissement_hitbox=HITBOX_COUTEAU)
+                                              agrandissement_hitbox=HITBOX_COUTEAU,
+                                              son=SON_COUTEAU, volume=VOLUME_COUTEAU)
                       for armure, cle in (("normale", "couteau"),
                                           ("anthracite", "couteau_anthracite"),
                                           ("doree", "couteau_doree"))}
@@ -57,6 +70,13 @@ TOUCHES_TECHNIQUES = {pygame.K_1: "lame", pygame.K_KP1: "lame",
                       pygame.K_2: "tourbillon", pygame.K_KP2: "tourbillon",
                       pygame.K_3: "ruee", pygame.K_KP3: "ruee",
                       pygame.K_4: "eclairs", pygame.K_KP4: "eclairs"}
+# Chiffres des tirs spéciaux (avec S maintenue), voir tirs_speciaux.py.
+TOUCHES_TIRS = {pygame.K_3: "eventail", pygame.K_KP3: "eventail", pygame.K_5: "couronne", pygame.K_KP5: "couronne", pygame.K_1: "comete", pygame.K_KP1: "comete", pygame.K_2: "eclair", pygame.K_KP2: "eclair"}
+# Touches qui déclenchent le son « impossible » pendant la pétrification :
+# épée (A), couteau (S), bouclier (E), les 4 flèches. (Les chiffres des
+# techniques ne font rien seuls : il faut A, qui suffit.) Les potions (D / F)
+# ont déjà leur propre test dans boire_reserve.
+TOUCHES_BLOQUEES_PETRIFIE = (pygame.K_a, pygame.K_s, pygame.K_e, *FLECHES)
 # Sens du regard -> direction « droit devant ».
 REGARD = {"droite": (1, 0), "gauche": (-1, 0), "face": (0, 1), "dos": (0, -1)}
 
@@ -157,9 +177,19 @@ class Joueur(Personnage):
         self.vers_gauche = False
         # Coup d'épée ou technique en cours : self.attaque_en_cours (voir Personnage).
         self.en_lancer = False              # une animation de lancer est-elle en cours ?
+        # Tir spécial (S + chiffre) dont le lancer est en cours, ou None ; et
+        # son projectile est-il déjà parti ? (voir avancer_tir_special)
+        self.tir_special = None
+        self.tir_parti = False
         self.protege = False                # derrière son bouclier (touche E) ?
         self.petrifie = 0.0                 # s de pétrification restantes (regard du basilic)
         self.clignotement = 0.0             # s de clignotement rouge restantes (après un coup reçu)
+        self.attente_cri = 0.0              # s avant de pouvoir crier à nouveau (voir recevoir_degats)
+        self.attente_impossible = 0.0       # s avant de pouvoir rejouer le son « impossible »
+        # Soins en cours (potions, voir boire) : pour chaque sorte, None ou un
+        # dictionnaire {total : points à rendre, donne : déjà rendus,
+        # temps : s depuis le début, canal : canal qui joue son son}.
+        self.soins = {"vie": None, "mana": None}
         # Immortalité (outil de test) : touche M pendant la partie (voir Jeu.gerer_evenements),
         # ou JOUEUR_INVINCIBLE pour l'être dès le début. Elle dure jusqu'à la fin de la partie.
         self.immortel = JOUEUR_INVINCIBLE
@@ -172,8 +202,12 @@ class Joueur(Personnage):
         # - fleches_avant : flèches enfoncées à l'image précédente ;
         # - premiers_appuis : flèche -> (moment du 1er appui, côté et sens du regard À CE MOMENT).
         self.esquive = None
-        # Course : temps de marche continue hors combat (voir mettre_a_jour).
+        # Course : temps de marche continue, en combat ou non (voir mettre_a_jour).
         self.temps_marche = 0.0
+        # Bruits de pas (voir animer_marche) : marchait-il à l'image précédente ?
+        # et numéro de la dernière variante jouée (pour ne pas la rejouer de suite).
+        self.marchait = False
+        self.dernier_pas = 0
         self.recharge = 0.0
         self.horloge = 0.0
         self.fleches_avant = set()
@@ -190,6 +224,8 @@ class Joueur(Personnage):
         self.reserve = {"vie": [], "mana": []}
         for attaque in COUTEAU_PAR_ARMURE.values():     # un couteau par armure
             self.equiper_tir(attaque, images)
+        for tir in TIRS_SPECIAUX.values():              # les tirs spéciaux (S + chiffre)
+            self.equiper_tir(tir.projectile, images)
         # Le couteau part du milieu du corps et n'apparaît qu'en sortant du
         # dessin, comme les tirs des monstres (voir Monstre.__init__).
         dessin = self.planches["droite"][0].get_bounding_rect(min_alpha=128)
@@ -213,6 +249,10 @@ class Joueur(Personnage):
         # Pas de clignotement quand le bouclier ou l'esquive ont arrêté le coup :
         # les « return » plus haut sortent avant d'arriver ici.
         self.clignotement = DUREE_CLIGNOTEMENT
+        # Il crie (sauf s'il vient déjà de crier : un seul cri pour des coups rapprochés).
+        if self.attente_cri <= 0:
+            sons.jouer(SON_TOUCHE, VOLUME_TOUCHE)
+            self.attente_cri = ECART_CRIS_TOUCHE
 
     def en_rouge(self):
         """Vrai pendant les phases rouges du clignotement (voir phase_coloree),
@@ -429,10 +469,15 @@ class Joueur(Personnage):
     # --- Potions et réserve ---
 
     def jauge(self, sorte):
-        """(valeur, maximum) de la jauge que remplit cette sorte de potion."""
-        if sorte == "vie":
-            return self.pv, self.pv_max
-        return self.pm, self.pm_max
+        """(valeur, maximum) de la jauge que remplit cette sorte de potion.
+        La valeur compte aussi les points d'un soin EN COURS pas encore
+        rendus : pendant qu'une potion agit, la jauge est déjà « remplie »
+        d'autant (sinon une potion ramassée pendant le soin serait bue pour rien)."""
+        valeur, maximum = (self.pv, self.pv_max) if sorte == "vie" else (self.pm, self.pm_max)
+        soin = self.soins[sorte]
+        if soin:
+            valeur += soin["total"] - soin["donne"]
+        return valeur, maximum
 
     def jauge_pleine(self, sorte):
         valeur, maximum = self.jauge(sorte)
@@ -444,11 +489,74 @@ class Joueur(Personnage):
         return (SOIN_POTIONS if sorte == "vie" else MANA_POTIONS)[taille]
 
     def boire(self, sorte, taille):
-        """L'effet d'une potion, qu'elle vienne du sol ou de la réserve."""
-        if sorte == "vie":
-            self.soigner(self.gain(sorte, taille))
+        """L'effet d'une potion, qu'elle vienne du sol ou de la réserve : un
+        SOIN PROGRESSIF. Les points ne sont pas rendus d'un coup :
+        avancer_soins les rend petit à petit (VITESSE_SOIN par seconde).
+        On ne compte que les points qui manquent (pas la peine de jouer 1,67 s
+        de son pour 5 PV). Une 2e potion bue pendant le soin s'y ajoute."""
+        valeur, maximum = self.jauge(sorte)
+        points = min(self.gain(sorte, taille), maximum - valeur)
+        if points <= 0:
+            return
+        if self.soins[sorte]:
+            self.soins[sorte]["total"] += points
         else:
-            self.recuperer_pm(self.gain(sorte, taille))
+            self.soins[sorte] = {"total": points, "donne": 0, "temps": 0.0, "canal": None}
+        self.jouer_son_soin(sorte)
+
+    def jouer_son_soin(self, sorte):
+        """Joue le son de potion qui dure autant que le soin restant.
+
+        Durée du soin : points restants / VITESSE_SOIN. Les fichiers sont
+        numérotés par nombre de notes (une toutes les DUREE_NOTE_POTION s) :
+        on prend le plus petit qui dure au moins autant que le soin.
+        math.ceil arrondit vers le haut (0,33 s / 0,15 = 2,2 → 3 notes).
+        Au-delà de NB_SONS_POTION notes, on garde le plus long.
+        Si un son de cette potion joue encore, on l'éteint en 0,1 s d'abord."""
+        soin = self.soins[sorte]
+        duree = (soin["total"] - soin["donne"]) / VITESSE_SOIN
+        notes = min(NB_SONS_POTION, max(1, math.ceil(duree / DUREE_NOTE_POTION - 1e-9)))
+        nom, volume = ((SON_POTION_VIE, VOLUME_POTION_VIE) if sorte == "vie"
+                       else (SON_POTION_MANA, VOLUME_POTION_MANA))
+        if soin["canal"]:
+            soin["canal"].fadeout(100)
+        soin["canal"] = sons.jouer(f"{nom}_{notes:02d}.wav", volume)
+
+    def avancer_soins(self, dt):
+        """Rend les points des soins en cours, VITESSE_SOIN par seconde.
+        On calcule combien de points ENTIERS doivent être rendus depuis le
+        début (int arrondit vers le bas), et on rend la différence avec ce qui
+        l'est déjà : les PV restent des nombres entiers, et rien ne se perd."""
+        for sorte, soin in self.soins.items():
+            if not soin:
+                continue
+            soin["temps"] += dt
+            cible = min(soin["total"], int(soin["temps"] * VITESSE_SOIN))
+            if cible > soin["donne"]:
+                if sorte == "vie":
+                    self.soigner(cible - soin["donne"])
+                else:
+                    self.recuperer_pm(cible - soin["donne"])
+                soin["donne"] = cible
+            if soin["donne"] >= soin["total"]:
+                self.soins[sorte] = None        # soin fini (le son finit tout seul)
+
+    def couleur_soin(self):
+        """Couleur du clignotement de soin à cette image, ou None : phases de
+        PERIODE_CLIGNOTEMENT_SOIN s, une sur deux colorée (la 1re tout de suite).
+        Vie et mana en même temps : le vert passe devant."""
+        for sorte in ("vie", "mana"):
+            soin = self.soins[sorte]
+            if soin and int(soin["temps"] / PERIODE_CLIGNOTEMENT_SOIN) % 2 == 0:
+                return COULEUR_SOIN[sorte]
+        return None
+
+    def signaler_impossible(self):
+        """Joue le son « action impossible » (au plus un toutes les
+        ECART_IMPOSSIBLE s, même si la touche reste enfoncée)."""
+        if self.attente_impossible <= 0:
+            sons.jouer(SON_IMPOSSIBLE, VOLUME_IMPOSSIBLE)
+            self.attente_impossible = ECART_IMPOSSIBLE
 
     def ranger_potion(self, sorte, taille):
         """Range une potion dans la réserve. Renvoie (rangée, lâchée) :
@@ -477,6 +585,7 @@ class Joueur(Personnage):
         grande. Renvoie True si une potion a été bue."""
         reserve = self.reserve[sorte]
         if not reserve or self.jauge_pleine(sorte) or self.petrifie > 0:
+            self.signaler_impossible()
             return False
         valeur, maximum = self.jauge(sorte)
         manque = maximum - valeur
@@ -502,6 +611,7 @@ class Joueur(Personnage):
             return
         technique = TECHNIQUES[nom]
         if self.pm < technique.cout_pm:
+            self.signaler_impossible()
             return                          # pas assez de PM : le coup d'épée continue
         self.pm -= technique.cout_pm
         self.regarder_de_cote()
@@ -515,12 +625,61 @@ class Joueur(Personnage):
         lancer, ou derrière le bouclier. Si on garde S enfoncée, l'animation
         recommence dès la fin de la précédente : il lance en continu, au
         rythme de l'animation (2 × DUREE_IMAGE_LANCER)."""
-        if self.couteaux == 0 or self.attaque_en_cours or self.en_lancer or self.protege:
+        if self.attaque_en_cours or self.en_lancer or self.protege:
+            return
+        if self.couteaux == 0:
+            self.signaler_impossible()      # plus de couteau en poche
             return
         self.en_lancer = True
         self.suivre_fleches_de_cote()
         self.regarder_de_cote()
         self.premiere_image()
+
+    def commencer_tir_special(self, nom):
+        """S + chiffre : lance le tir spécial `nom` (voir tirs_speciaux.py).
+        Comme une technique : son lancer est une AttaqueContact sans coup,
+        jouée par commencer_attaque ; il coûte lancer.cout_pm PM et un couteau
+        (pas assez de PM ou plus de couteau : rien ne part, son « impossible ») ;
+        le couteau est retiré de la poche quand il part (avancer_tir_special).
+        Rien pendant une autre attaque ou derrière le bouclier. Un lancer de
+        couteau normal en cours est REMPLACÉ (le couteau n'est pas encore
+        parti : il ne part qu'à la fin de son animation)."""
+        if self.attaque_en_cours or self.protege:
+            return
+        tir = TIRS_SPECIAUX[nom]
+        if self.pm < tir.lancer.cout_pm or self.couteaux == 0:
+            self.signaler_impossible()
+            return
+        self.pm -= tir.lancer.cout_pm
+        self.en_lancer = False              # le couteau normal pas encore parti est oublié
+        self.suivre_fleches_de_cote()       # il se tourne du côté visé
+        self.regarder_de_cote()
+        self.tir_special = tir
+        self.tir_parti = False
+        self.commencer_attaque(tir.lancer)
+
+    def avancer_tir_special(self, etage):
+        """Appelée à chaque image pendant une attaque (voir mettre_a_jour) :
+        quand le lancer d'un tir spécial arrive à son image_depart, ses
+        projectiles partent, une seule fois (un seul couteau retiré, même pour
+        un tir multiple). Direction visée : comme le couteau (flèches enfoncées
+        à ce moment, sinon droit devant) ; un tir multiple répartit ses
+        projectiles autour d'elle (TirSpecial.directions). Quand le lancer est fini
+        (ou n'est plus l'attaque en cours), on oublie le tir."""
+        tir = self.tir_special
+        if tir is None:
+            return
+        if self.attaque_en_cours is not tir.lancer:
+            self.tir_special = None
+            return
+        if not self.tir_parti and self.image_courante >= tir.image_depart:
+            self.tir_parti = True
+            self.couteaux -= 1              # le couteau quitte la poche
+            direction = self.lire_clavier()
+            if direction.length_squared() == 0:
+                direction = self.devant()
+            for direction_lame in tir.directions(direction):
+                self.tirer(direction_lame, etage, attaque=tir.projectile)
 
     def lancer_couteau(self, etage):
         """Lâche le couteau (appelé à la dernière image du lancer).
@@ -583,6 +742,7 @@ class Joueur(Personnage):
             mouvement = "avant" if (direction.x < 0) == self.vers_gauche else "arriere"
         self.esquive = (f"esquive_{self.sens}_{mouvement}", direction, DISTANCE_ESQUIVE)
         self.premiere_image()
+        sons.jouer(SON_ESQUIVE, VOLUME_ESQUIVE)      # appui au sol + souffle (version DE)
 
     def avancer_esquive(self, dt, etage, obstacles):
         """Fait avancer l'esquive en cours : une image toutes les
@@ -623,7 +783,11 @@ class Joueur(Personnage):
             self.commencer_technique(chiffre)
         elif touches[pygame.K_a]:
             self.attaquer()
-        if touches[pygame.K_s]:
+        # S + un chiffre de TOUCHES_TIRS : tir spécial au lieu du couteau.
+        tir = next((nom for touche, nom in TOUCHES_TIRS.items() if touches[touche]), None)
+        if touches[pygame.K_s] and tir:
+            self.commencer_tir_special(tir)
+        elif touches[pygame.K_s]:
             self.commencer_lancer()
 
     def mettre_a_jour(self, dt, etage, obstacles=()):
@@ -637,6 +801,9 @@ class Joueur(Personnage):
         self.horloge += dt
         self.recharge = max(0.0, self.recharge - dt)
         self.clignotement = max(0.0, self.clignotement - dt)
+        self.attente_cri = max(0.0, self.attente_cri - dt)
+        self.attente_impossible = max(0.0, self.attente_impossible - dt)
+        self.avancer_soins(dt)             # potions : même pendant une attaque ou une esquive
         # Un double appui est gardé en mémoire (MEMOIRE_DOUBLE_APPUI s) : fait
         # pendant une esquive, il lance la suivante dès la fin de celle-ci
         # (on peut enchaîner les esquives) ; trop vieux, il est oublié.
@@ -644,9 +811,11 @@ class Joueur(Personnage):
         en_combat = any(monstre.en_chasse for monstre in etage.monstres)
         # Course : on note combien de temps il marchait déjà, puis on remet le
         # compteur à 0. Seule la marche (tout en bas) le remet à sa valeur + dt :
-        # tout le reste (arrêt, attaque, bouclier, esquive, pétrification, combat)
+        # tout le reste (arrêt, attaque, bouclier, esquive, pétrification)
         # passe par un « return » avant, et le compteur reste donc à 0.
         temps_marche, self.temps_marche = self.temps_marche, 0.0
+        # Même principe pour les pas : seule la marche remet marchait à True.
+        marchait, self.marchait = self.marchait, False
         if double_appui:
             self.appui_en_attente = (double_appui, self.horloge)
         elif self.appui_en_attente and self.horloge - self.appui_en_attente[1] > MEMOIRE_DOUBLE_APPUI:
@@ -655,6 +824,11 @@ class Joueur(Personnage):
         # protéger ; il reste dans la pose où il a été figé.
         if self.petrifie > 0:
             self.petrifie = max(0.0, self.petrifie - dt)
+            # Une touche d'action enfoncée (attaque, technique, couteau, bouclier,
+            # flèches) : on lui signale qu'il ne peut pas (son « impossible »).
+            touches = pygame.key.get_pressed()
+            if any(touches[t] for t in TOUCHES_BLOQUEES_PETRIFIE):
+                self.signaler_impossible()
             return
         # Pendant une esquive, il ne fait rien d'autre (ni attaque, ni bouclier).
         if self.esquive:
@@ -665,6 +839,7 @@ class Joueur(Personnage):
             # Coup d'épée ou technique : le même code que les attaques des monstres
             # (Personnage.avancer_attaque). Ses cibles : les monstres.
             self.avancer_attaque(dt, etage, etage.monstres, obstacles)
+            self.avancer_tir_special(etage)     # lancer d'un tir spécial : le projectile part-il ?
             return
         if self.en_lancer:
             self.avancer_lancer(dt, etage)
@@ -686,14 +861,14 @@ class Joueur(Personnage):
                 return
         direction = self.lire_clavier()
         en_mouvement = direction.length_squared() > 0
-        # Course : hors combat, après DELAI_COURSE s de marche sans s'arrêter.
-        if en_mouvement and not en_combat:
+        # Course : après DELAI_COURSE s de marche sans s'arrêter, en combat comme hors combat.
+        if en_mouvement:
             self.temps_marche = temps_marche + dt
         facteur = FACTEUR_COURSE if self.temps_marche >= DELAI_COURSE else 1.0
         self.deplacer(direction, dt, etage, obstacles, facteur)
         self.choisir_sens(direction)
         # L'animation de marche accélère aussi : sinon ses pieds glisseraient sur le sol.
-        self.animer_marche(dt * facteur, en_mouvement)
+        self.animer_marche(dt * facteur, en_mouvement, marchait)
 
     def choisir_sens(self, direction):
         """Il regarde là où il va.
@@ -711,20 +886,39 @@ class Joueur(Personnage):
         elif direction.y < 0:
             self.sens = "dos"
 
-    def animer_marche(self, dt, en_mouvement):
+    def animer_marche(self, dt, en_mouvement, marchait):
         """Fait défiler les images de marche quand il bouge ; à l'arrêt, il
         reste sur la première. % (modulo) : après la dernière image, on
         revient à la première (voir Entite.image_suivante).
-        Le modulo est fait à CHAQUE image du jeu, pas seulement quand
-        l'animation avance : les planches n'ont pas toutes le même nombre
-        d'images (profil 6, face et dos 5). S'il tourne alors qu'il est sur
-        la 6e image de profil, le numéro est ramené dans la planche de face
-        au lieu de déborder (IndexError)."""
+        Chaque image a sa propre durée (DUREES_IMAGES_MARCHE) : de face et de
+        dos, certaines durent plus longtemps pour que les pas soient réguliers.
+        Le modulo est fait AVANT de lire la durée : les planches n'ont pas
+        toutes le même nombre d'images (profil 6, face et dos 5). S'il tourne
+        alors qu'il est sur la 6e image de profil, le numéro est ramené dans
+        la planche de face au lieu de déborder (IndexError).
+
+        Bruit de pas : quand l'animation ARRIVE sur une image où un pied
+        touche le sol (IMAGES_APPUI_MARCHE). Et aussi au départ (il ne
+        marchait pas à l'image précédente) si la 1re image est déjà un
+        appui (de dos) : sinon le premier pas serait muet."""
         if not en_mouvement:
             self.premiere_image()
             return
-        self.image_suivante(dt, DUREE_IMAGE_ANIMATION)
-        self.image_courante %= len(self.planches[self.sens])
+        self.marchait = True
+        durees = DUREES_IMAGES_MARCHE[self.sens]
+        self.image_courante %= len(durees)
+        a_avance = self.image_suivante(dt, durees[self.image_courante])
+        self.image_courante %= len(durees)
+        if (a_avance or not marchait) and self.image_courante in IMAGES_APPUI_MARCHE[self.sens]:
+            self.jouer_pas()
+
+    def jouer_pas(self):
+        """Un bruit de pas : une des NB_SONS_PAS variantes, tirée au hasard
+        mais différente de la précédente (deux pas identiques de suite
+        sonneraient « mécaniques »)."""
+        variantes = [n for n in range(1, NB_SONS_PAS + 1) if n != self.dernier_pas] or [1]
+        self.dernier_pas = random.choice(variantes)
+        sons.jouer(f"{SON_PAS}_{self.dernier_pas}.wav", VOLUME_PAS)
 
     def avancer_lancer(self, dt, etage):
         """Joue l'animation de lancer (une image toutes les
@@ -765,6 +959,8 @@ class Joueur(Personnage):
             image = self.en_pierre(image)
         if self.en_rouge():
             image = teinter(image, COULEUR_TOUCHE)     # coup reçu (voir recevoir_degats)
+        elif self.couleur_soin():
+            image = melanger(image, self.couleur_soin(), PART_COULEUR_SOIN)   # potion (voir boire)
         dx, dy = self.ancrages[self.armure_affichee][nom]
         position = image.get_rect(midbottom=(self.hitbox.centerx + dx,
                                              self.hitbox.bottom + dy))

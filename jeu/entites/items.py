@@ -148,7 +148,8 @@ def loot(monstre, images, rng, etage):
       potion  petite  | moy. | grande
       nombre  1 ou 2 au hasard     | 2
       couteaux 1-3    | 3-6  | 6-10 | 10
-      XP = 2 × C × T (de 2 à 24 ; le dragon, 4 × 1, donne 8)
+      XP = 2 × C × T (de 2 à 24 ; le dragon, 4 × 2 en phase 2, donne 16)
+    Un monstre avec BUTIN = False (le dragon) ne laisse que l'XP, aucun objet.
     Chaque potion est, au hasard, une fiole de vie ou de mana (PROBA_FIOLE_MANA).
     Les potions tombent là où le monstre est mort ; s'il y en a deux, elles
     sont un peu écartées l'une de l'autre. Le tas de couteaux tombe juste
@@ -156,6 +157,8 @@ def loot(monstre, images, rng, etage):
     """
     ct = monstre.CLASSE * monstre.puissance
     xp = XP_PAR_CT * ct
+    if not monstre.BUTIN:               # le dragon : de l'XP, mais aucun objet
+        return xp, []
     if ct < CT_POTION_MOYENNE:
         taille = "petite"
     elif ct < CT_POTION_GRANDE:
