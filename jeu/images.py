@@ -16,7 +16,7 @@ from config import (ECHELLE, ECHELLE_JOUEUR, ECHELLE_ITEMS, ECHELLE_PROJECTILES,
                     IMAGES_ESCALIER, IMAGES_CONTACT_MAGE,
                     IMAGES_SCEAU_MAGE, IMAGES_LANCER_MAGE, IMAGES_OS_SQUELETTE, IMAGES_SOUTIEN_MAGE,
                     IMAGES_REGARD_BASILIC, IMAGES_CHARGE_FANTOME, IMAGES_TRANSITION_DRAGON,
-                    IMAGES_EXPLOSION_DRAGON2, IMAGES_COLONNE_DRAGON2)
+                    IMAGES_EXPLOSION_DRAGON2, IMAGES_COLONNE_DRAGON2, HAUTEUR_SYMBOLE)
 from jeu.entites.techniques import PLANCHES_TECHNIQUES
 
 # Dossier du pack, trouvé à partir de l'emplacement de CE fichier : le jeu
@@ -36,6 +36,27 @@ ARMURES = {
     "normale": ("Armure_normale", "", "CouteauAtk.png"),
     "anthracite": ("Armure_Antracite", "_Sombre", "CouteauAtk_Anthracite.png"),
     "doree": ("Armure dorée", "_Or", "CouteauAtk_Or.png"),
+}
+
+
+def cle_armure(armure):
+    """Fin des clés d'images propres à une armure : rien pour l'armure
+    normale, "_anthracite" ou "_doree" pour les autres. Exemple :
+    "couteau_comete" + cle_armure("doree") -> "couteau_comete_doree"."""
+    return "" if armure == "normale" else f"_{armure}"
+
+
+# Images des tirs spéciaux du joueur (voir tirs_speciaux.py) : clé -> (fichier
+# de l'armure normale, nombre d'images). Chaque armure a les siennes, aux
+# couleurs de sa magie : même nom suivi du suffixe de l'armure
+# (Comete_Projectile_Or.png), rangé n'importe où dans son dossier.
+IMAGES_TIRS_SPECIAUX = {
+    "couteau_comete": ("Comete_Projectile.png", 4),        # 100 × 30, pointe à droite (S + 1)
+    "couteau_comete_impact": ("Explosion.png", 10),         # son explosion, 150 × 120
+    "couteau_eclair": ("Eclair_Projectile.png", 4),         # pointe à droite (S + 2)
+    "couteau_eclair_impact": ("Eclair_Impact.png", 5),      # sa décharge
+    "lame_lumiere": ("LameLumiere_Projectile.png", 4),      # 42 × 15 : éventail et couronne (S + 3, S + 4)
+    "petit_impact": ("Petit_Impact.png", 5),                # 32 × 32 : impact des lames
 }
 # Explosion de lumière jouée quand il PASSE à cette armure (5 images,
 # centrées sur son corps ; voir Joueur.avancer_transition). L'armure normale
@@ -205,6 +226,40 @@ def charger_icone(chemin, nombre_images, echelle):
     return image.subsurface(image.get_bounding_rect())
 
 
+# Symboles des attaques spéciales (images fixes de Clément, 368 × 190), rangés
+# dans le dossier de l'armure normale : attaque -> (sous-dossier, début du nom).
+# <nom>Symbole1.png = disque bleu (sélectionnée), <nom>Symbole2.png = disque
+# rouge (les autres). Au contact, numéros 1 à 4 ; tirs spéciaux, 5 à 8.
+SYMBOLES_TECHNIQUES = {"lame": ("AtaquesContact/AtkContactSpé1", "LameDeLumiere"),
+                       "tourbillon": ("AtaquesContact/AtkContactSpé2", "Tourbillon"),
+                       "ruee": ("AtaquesContact/AtkContactSpé3", "Ruee"),
+                       "eclairs": ("AtaquesContact/AtkContactSpé4", "Deluge")}
+SYMBOLES_TIRS = {"comete": ("AtaquesDistance/AtkDistanceSpé1", "Comete"),
+                 "eclair": ("AtaquesDistance/AtkDistanceSpé2", "Eclair_Projectile"),
+                 "eventail": ("AtaquesDistance/AtkDistanceSpé3", "Eventail"),
+                 "couronne": ("AtaquesDistance/AtkDistanceSpé4", "Couronne")}
+
+
+def charger_symbole(chemin, hauteur):
+    """Un symbole pour la bande du haut : rogné au plus près du dessin (les
+    bords transparents ôtés, comme charger_icone), puis réduit à `hauteur`
+    px de haut en gardant ses proportions. smoothscale (et non scale) :
+    réduction lissée, sinon les fins cercles dorés seraient tout dentelés."""
+    image = pygame.image.load(chemin).convert_alpha()
+    image = image.subsurface(image.get_bounding_rect())
+    largeur = round(image.get_width() * hauteur / image.get_height())
+    return pygame.transform.smoothscale(image, (largeur, hauteur))
+
+
+def charger_symboles(fichiers, hauteur):
+    """{attaque: {"bleu": image, "rouge": image}} pour les attaques de
+    `fichiers` (SYMBOLES_TECHNIQUES ou SYMBOLES_TIRS)."""
+    dossier = DOSSIER_JOUEUR / ARMURES["normale"][0]
+    return {nom: {couleur: charger_symbole(dossier / sous_dossier / f"{debut}Symbole{n}.png", hauteur)
+                  for couleur, n in (("bleu", 1), ("rouge", 2))}
+            for nom, (sous_dossier, debut) in fichiers.items()}
+
+
 def trouver_joueur(dossier, nom_fichier):
     """Chemin du fichier `nom_fichier` dans le dossier d'armure `dossier`,
     cherché dans TOUS ses sous-dossiers (rglob, comme pour les monstres), ou
@@ -346,6 +401,9 @@ def charger_images():
         "couteaux": charger_planche(DOSSIER_ITEMS / "CouteauLoot.png",
                                     echelle=ECHELLE_COUTEAUX, nombre_images=4),
         "icone_couteau": charger_icone(DOSSIER_ITEMS / "CouteauLoot.png", 4, ECHELLE_ICONE_COUTEAU),
+        # Symboles des attaques spéciales (bande du haut, voir interface.py).
+        "symboles_techniques": charger_symboles(SYMBOLES_TECHNIQUES, HAUTEUR_SYMBOLE),
+        "symboles_tirs": charger_symboles(SYMBOLES_TIRS, HAUTEUR_SYMBOLE),
         # Monstres : une planche par type, 4 images d'animation chacune
         # (6 pour le dragon). Liste[0] = type 1, liste[1] = type 2, etc.
         "slime": charger_monstre("Slime", "Slime", 39),            # Slime/Slime<t>/Slime<t>.png
@@ -458,23 +516,15 @@ def charger_images():
                charger_planche(chemin_joueur(dossier, couteau),
                                echelle=ECHELLE_COUTEAUX, nombre_images=4)
                for armure, (dossier, _, couteau) in ARMURES.items()},
-            # Tirs spéciaux du joueur (voir tirs_speciaux.py), armure normale,
-            # à la taille du dessin (comme le chevalier) :
-            # couteau-éclair (4 images, pointe à droite) et sa décharge (5 images).
-            # Couteau météore (4 images de 100 × 30, pointe à droite) et son explosion (10 images).
-            "couteau_comete": charger_planche(chemin_joueur("Armure_normale", "Comete_Projectile.png"),
-                                              echelle=ECHELLE_JOUEUR, nombre_images=4),
-            "couteau_comete_impact": charger_planche(chemin_joueur("Armure_normale", "Explosion.png"),
-                                                     echelle=ECHELLE_JOUEUR, nombre_images=10),
-            # Lame de lumière (4 images de 42 × 15, pointe à droite) et son impact
-            # (5 images de 32 × 32) : éventail et couronne.
-            "lame_lumiere": charger_planche(chemin_joueur("Armure_normale", "LameLumiere_Projectile.png"),
-                                            echelle=ECHELLE_JOUEUR, nombre_images=4),
-            "petit_impact": charger_planche(chemin_joueur("Armure_normale", "Petit_Impact.png"),
-                                            echelle=ECHELLE_JOUEUR, nombre_images=5),
-            "couteau_eclair": charger_planche(chemin_joueur("Armure_normale", "Eclair_Projectile.png"),
-                                              echelle=ECHELLE_JOUEUR, nombre_images=4),
-            "couteau_eclair_impact": charger_planche(chemin_joueur("Armure_normale", "Eclair_Impact.png"),
-                                                     echelle=ECHELLE_JOUEUR, nombre_images=5),
+            # Tirs spéciaux du joueur (voir tirs_speciaux.py), à la taille du
+            # dessin (comme le chevalier), UNE SÉRIE PAR ARMURE (IMAGES_TIRS_SPECIAUX,
+            # plus haut) : "couteau_comete" (normale), "couteau_comete_anthracite",
+            # "couteau_comete_doree"… Deux boucles « for » dans le même dictionnaire :
+            # pour chaque armure, pour chaque image.
+            **{cle + cle_armure(armure):
+               charger_planche(chemin_joueur(dossier, fichier.replace(".png", f"{suffixe}.png")),
+                               echelle=ECHELLE_JOUEUR, nombre_images=nombre)
+               for armure, (dossier, suffixe, _) in ARMURES.items()
+               for cle, (fichier, nombre) in IMAGES_TIRS_SPECIAUX.items()},
         },
     }

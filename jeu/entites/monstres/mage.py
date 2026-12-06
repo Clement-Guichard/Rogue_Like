@@ -11,12 +11,9 @@ Attaques (liste « Attaques des monstres » de Clément) :
   - sceau de soutien (PROBA_SOUTIEN_MAGE de ses sorts, à la place du sceau
     d'attaque) : soigne et renforce les monstres autour de lui.
 
-Les deux types prennent l'IA « à distance » (ils se tiennent à distance du
-joueur pour lancer leurs sceaux). Le mage 3 a aussi une frappe au contact :
-Monstre en déduirait l'IA « contact » (il viendrait se coller au joueur et
-ne lancerait presque plus de sceaux). On impose donc IA_A_DISTANCE = True :
-il garde ses distances, et sa frappe ne sert que si le joueur vient au
-contact (attaquer essaie toujours le contact en premier)."""
+Les deux types sont « à distance » (A_DISTANCE = True) : ils se tiennent à
+distance du joueur pour lancer leurs sceaux. La frappe du mage 3 ne sert que
+si le joueur vient au contact (attaquer essaie toujours le contact en premier)."""
 
 from config import (STATS_MAGE, HITBOX_MAGE, ECHELLES_MAGE, AGRO_MAGE,
                     DEGATS_CONTACT_MAGE, PORTEE_CONTACT_MAGE, IMAGE_COUP_MAGE, DUREES_CONTACT_MAGE,
@@ -81,7 +78,7 @@ class Mage(Monstre):
     HITBOX = HITBOX_MAGE
     ECHELLES = ECHELLES_MAGE
     AGRO = AGRO_MAGE
-    IA_A_DISTANCE = True    # lanceur de sorts, même le mage 3 qui frappe au contact
+    A_DISTANCE = True       # lanceur de sorts, même le mage 3 qui frappe au contact
 
     # Frappe du bâton du mage 3 : le coup porte à l'image du choc au sol ; son
     # image (avec l'onde) descend sous ses pieds de decalage_bas px.

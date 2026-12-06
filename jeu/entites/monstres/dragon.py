@@ -51,6 +51,7 @@ from jeu.entites.projectile import AttaqueDistance, sprites
 class Dragon(Monstre):
     NOM = "dragon"
     CLASSE = 4
+    A_DISTANCE = False
     BUTIN = False       # seulement de l'XP : la récompense, c'est la fin du donjon
     STATS = STATS_DRAGON
     HITBOX = HITBOX_DRAGON

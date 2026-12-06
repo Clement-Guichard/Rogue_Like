@@ -24,7 +24,7 @@ from config import (MUR, SOL, ESCALIER, TAILLE_CASE, MARGE_BORD, SOL_MIN,
                     SOL_MAX, LARGEUR_PASSAGE_MIN, EPAISSEUR_MUR_MIN,
                     TAILLE_MASSIF, LONGUEUR_MASSIF, PART_MASSIFS_BORD,
                     PERSISTANCE, DEGAGEMENT_MUR, ECART_MIN,
-                    NB_MONSTRES_MIN, NB_MONSTRES_MAX,
+                    NB_MONSTRES,
                     DISTANCE_MIN_MONSTRES, NB_DECORS_MIN, NB_DECORS_MAX)
 from jeu.niveau.grille import (VOISINES_4, cases_libres, entouree_de_sol,
                                parcours_en_largeur)
@@ -371,9 +371,8 @@ def generer_etage(largeur, hauteur, rng, depart=None, arrivee=None):
     degagees = [c for c in distances if entouree_de_sol(grille, c, RAYON_MUR)]
 
     candidates = [c for c in degagees if distances[c] >= DISTANCE_MONSTRES]
-    nb_monstres = rng.randint(NB_MONSTRES_MIN, NB_MONSTRES_MAX)
     cases_monstres = choisir_cases_espacees(
-        candidates, nb_monstres, [depart, escalier], rng)
+        candidates, NB_MONSTRES, [depart, escalier], rng)
 
     nb_decors = rng.randint(NB_DECORS_MIN, NB_DECORS_MAX)
     cases_decors = choisir_cases_espacees(

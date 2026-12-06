@@ -1,12 +1,13 @@
 """Le joueur : un chevalier piloté au clavier.
 
-Flèches = se déplacer ; A = coup d'épée vers le côté où il regarde ;
-S = lancer un couteau (dans la direction des flèches, sinon devant lui) ;
+Flèches = se déplacer ; A courte = coup d'épée vers le côté où il regarde ;
+S courte = lancer un couteau (dans la direction des flèches, sinon devant lui) ;
 E maintenue = protection derrière le bouclier (immobile, aucun dégât
 venant d'en face ; les coups dans le dos passent).
-A + 1, 2, 3, 4 = techniques au contact (lame de lumière, tourbillon, ruée
-offensive, déchaînement d'éclairs ; voir techniques.py). Plus tard,
-S + chiffre = tirs spéciaux.
+Touches 1 à 4 = choisir la technique au contact (lame de lumière, tourbillon,
+ruée offensive, déchaînement d'éclairs ; voir techniques.py), lancée par A
+gardée. Touches 5 à 8 = choisir le tir spécial (comète, éclair, éventail,
+couronne ; voir tirs_speciaux.py), lancé par S gardée.
 Deux appuis rapides sur une flèche = esquive (en combat : pas chassé dans
 les 4 directions sans se retourner ; hors combat : rien).
 Après DELAI_COURSE s de marche sans s'arrêter (en combat comme hors
@@ -26,7 +27,7 @@ import pygame
 from config import (SOIN_POTIONS, MANA_POTIONS, TAILLES_POTIONS, RESERVE_POTIONS_MAX,
                     HITBOX_JOUEUR, ECHELLE_JOUEUR, VITESSE_JOUEUR, PV_JOUEUR, PM_JOUEUR,
                     JOUEUR_INVINCIBLE, XP_MAX, XP_ARMURE_ANTHRACITE, XP_ARMURE_DOREE, DEGATS_BASE_JOUEUR, XP_PAR_DEGAT,
-                    DEFENSE_PAR_ARMURE,
+                    DEFENSE_PAR_ARMURE, DUREE_APPUI_LONG, TECHNIQUE_DE_DEPART, TIR_DE_DEPART,
                     HAUTEUR_CASQUE,
                     COUTEAUX_DEPART, DEGATS_COUTEAU, PORTEE_COUTEAU, HITBOX_COUTEAU,
                     DUREE_IMAGE_LANCER, DUREE_IMAGE_TRANSITION, IMAGE_CHANGEMENT_ARMURE,
@@ -41,11 +42,13 @@ from config import (SOIN_POTIONS, MANA_POTIONS, TAILLES_POTIONS, RESERVE_POTIONS
                     NB_SONS_POTION, DUREE_NOTE_POTION, COULEUR_SOIN, PART_COULEUR_SOIN,
                     PERIODE_CLIGNOTEMENT_SOIN,
                     DUREES_IMAGES_MARCHE, IMAGES_APPUI_MARCHE, SON_PAS, NB_SONS_PAS, VOLUME_PAS,
-                    SON_ESQUIVE, VOLUME_ESQUIVE, SON_COUTEAU, VOLUME_COUTEAU)
+                    SON_ESQUIVE, VOLUME_ESQUIVE, SON_COUTEAU, VOLUME_COUTEAU,
+                    SON_PARADE, VOLUME_PARADE, DEGATS_BRULURE, INTERVALLE_BRULURE)
 from jeu import sons
 from jeu.entites.techniques import EPEE, TECHNIQUES, REPERES_TECHNIQUES
-from jeu.entites.tirs_speciaux import TIRS_SPECIAUX
+from jeu.entites.tirs_speciaux import TIRS_SPECIAUX_PAR_ARMURE
 from jeu.entites.depouille import Depouille
+from jeu.entites.brulure import dessiner_flammes, force_flammes
 from jeu.entites.entite import Personnage, phase_coloree, teinter, melanger
 from jeu.entites.projectile import AttaqueDistance, sprites
 
@@ -65,16 +68,21 @@ COUTEAU_PAR_ARMURE = {armure: AttaqueDistance(sprites(cle), portee=PORTEE_COUTEA
 ORDRE_ARMURES = ("normale", "anthracite", "doree")
 # Flèche -> direction (x, y) ; l'axe y de l'écran pointe vers le bas.
 FLECHES = {pygame.K_RIGHT: (1, 0), pygame.K_LEFT: (-1, 0), pygame.K_DOWN: (0, 1), pygame.K_UP: (0, -1)}
-# Chiffres des techniques au contact (avec A maintenue) : rangée du haut ET pavé numérique.
+# Chiffres qui CHOISISSENT la technique au contact (lancée ensuite par A
+# gardée) : rangée du haut ET pavé numérique.
 TOUCHES_TECHNIQUES = {pygame.K_1: "lame", pygame.K_KP1: "lame",
                       pygame.K_2: "tourbillon", pygame.K_KP2: "tourbillon",
                       pygame.K_3: "ruee", pygame.K_KP3: "ruee",
                       pygame.K_4: "eclairs", pygame.K_KP4: "eclairs"}
-# Chiffres des tirs spéciaux (avec S maintenue), voir tirs_speciaux.py.
-TOUCHES_TIRS = {pygame.K_3: "eventail", pygame.K_KP3: "eventail", pygame.K_5: "couronne", pygame.K_KP5: "couronne", pygame.K_1: "comete", pygame.K_KP1: "comete", pygame.K_2: "eclair", pygame.K_KP2: "eclair"}
+# Chiffres qui CHOISISSENT le tir spécial (lancé ensuite par S gardée), voir
+# tirs_speciaux.py : rangée du haut ET pavé numérique.
+TOUCHES_TIRS = {pygame.K_5: "comete", pygame.K_KP5: "comete",
+                pygame.K_6: "eclair", pygame.K_KP6: "eclair",
+                pygame.K_7: "eventail", pygame.K_KP7: "eventail",
+                pygame.K_8: "couronne", pygame.K_KP8: "couronne"}
 # Touches qui déclenchent le son « impossible » pendant la pétrification :
-# épée (A), couteau (S), bouclier (E), les 4 flèches. (Les chiffres des
-# techniques ne font rien seuls : il faut A, qui suffit.) Les potions (D / F)
+# épée (A), couteau (S), bouclier (E), les 4 flèches. (Les chiffres ne font
+# que choisir une technique : rien à signaler.) Les potions (D / F)
 # ont déjà leur propre test dans boire_reserve.
 TOUCHES_BLOQUEES_PETRIFIE = (pygame.K_a, pygame.K_s, pygame.K_e, *FLECHES)
 # Sens du regard -> direction « droit devant ».
@@ -177,12 +185,30 @@ class Joueur(Personnage):
         self.vers_gauche = False
         # Coup d'épée ou technique en cours : self.attaque_en_cours (voir Personnage).
         self.en_lancer = False              # une animation de lancer est-elle en cours ?
-        # Tir spécial (S + chiffre) dont le lancer est en cours, ou None ; et
+        # Tir spécial (S gardée) dont le lancer est en cours, ou None ; et
         # son projectile est-il déjà parti ? (voir avancer_tir_special)
         self.tir_special = None
         self.tir_parti = False
         self.protege = False                # derrière son bouclier (touche E) ?
+        # Attaque spéciale au contact choisie (touches 1 à 4), lancée par A
+        # gardée DUREE_APPUI_LONG s ; son symbole est bleu dans la bande du haut.
+        self.technique_choisie = TECHNIQUE_DE_DEPART
+        # Appui en cours sur A (voir lire_attaques) : depuis combien de temps,
+        # et a-t-on déjà lancé le coup d'épée / traité la technique de CET appui ?
+        self.appui_a = 0.0
+        self.epee_faite = False
+        self.special_fait = False
+        # La même chose pour les tirs : tir spécial choisi (touches 5 à 8),
+        # lancé par S gardée ; appui en cours sur S.
+        self.tir_choisi = TIR_DE_DEPART
+        self.appui_s = 0.0
+        self.couteau_fait = False
+        self.tir_fait = False
         self.petrifie = 0.0                 # s de pétrification restantes (regard du basilic)
+        # Brûlure (slime de feu, voir bruler) : pertes de PV encore à venir,
+        # et s avant la prochaine.
+        self.coups_brulure = 0
+        self.attente_brulure = 0.0
         self.clignotement = 0.0             # s de clignotement rouge restantes (après un coup reçu)
         self.attente_cri = 0.0              # s avant de pouvoir crier à nouveau (voir recevoir_degats)
         self.attente_impossible = 0.0       # s avant de pouvoir rejouer le son « impossible »
@@ -224,8 +250,9 @@ class Joueur(Personnage):
         self.reserve = {"vie": [], "mana": []}
         for attaque in COUTEAU_PAR_ARMURE.values():     # un couteau par armure
             self.equiper_tir(attaque, images)
-        for tir in TIRS_SPECIAUX.values():              # les tirs spéciaux (S + chiffre)
-            self.equiper_tir(tir.projectile, images)
+        for tirs in TIRS_SPECIAUX_PAR_ARMURE.values():  # les tirs spéciaux (S gardée),
+            for tir in tirs.values():                   # une série par armure
+                self.equiper_tir(tir.projectile, images)
         # Le couteau part du milieu du corps et n'apparaît qu'en sortant du
         # dessin, comme les tirs des monstres (voir Monstre.__init__).
         dessin = self.planches["droite"][0].get_bounding_rect(min_alpha=128)
@@ -239,20 +266,68 @@ class Joueur(Personnage):
         (Personnage.recevoir_degats) : super() appelle la version de la
         classe mère.
         Certaines attaques passent le bouclier (imparable : le pilier du
-        sceau, qui sort du sol) : getattr lit l'attribut s'il existe, sinon False."""
-        if self.protege and not getattr(source, "imparable", False) and self.vient_de_face(source):
+        sceau, qui sort du sol) : getattr lit l'attribut s'il existe, sinon False.
+        Un coup arrêté par le bouclier fait le bruit de la parade (choc métallique)."""
+        if self.bouclier_arrete(source):
+            sons.jouer(SON_PARADE, VOLUME_PARADE)
             return
         if ESQUIVE_INVINCIBLE and self.esquive:
             return
         super().recevoir_degats(degats, source)
-        # Coup encaissé : il clignote en rouge, comme les monstres (mêmes réglages).
-        # Pas de clignotement quand le bouclier ou l'esquive ont arrêté le coup :
+        # Pas de réaction quand le bouclier ou l'esquive ont arrêté le coup :
         # les « return » plus haut sortent avant d'arriver ici.
+        self.reagir_au_coup()
+
+    def reagir_au_coup(self):
+        """Ce que fait TOUT dégât encaissé (coup, tir, brûlure), pour que le
+        joueur voie qu'il perd des PV sans regarder sa barre de vie :
+          - il clignote en rouge, comme les monstres (voir en_rouge) ;
+          - il crie, sauf s'il vient déjà de crier (un seul cri pour des coups
+            rapprochés : ECART_CRIS_TOUCHE)."""
         self.clignotement = DUREE_CLIGNOTEMENT
-        # Il crie (sauf s'il vient déjà de crier : un seul cri pour des coups rapprochés).
         if self.attente_cri <= 0:
             sons.jouer(SON_TOUCHE, VOLUME_TOUCHE)
             self.attente_cri = ECART_CRIS_TOUCHE
+
+    def bouclier_arrete(self, source):
+        """Vrai si son bouclier arrête un coup venu de `source` : il est
+        protégé (touche E), le coup vient d'en face, et il n'est pas imparable.
+        Sert aux dégâts (recevoir_degats) et à la brûlure (bruler)."""
+        return self.protege and not getattr(source, "imparable", False) and self.vient_de_face(source)
+
+    def bruler(self, coups, source):
+        """Attaque du slime de feu (voir jeu/entites/brulure.py) : il va
+        perdre DEGATS_BRULURE PV toutes les INTERVALLE_BRULURE s, `coups` fois.
+        Rien si le coup a été arrêté (bouclier, esquive) : la même règle que
+        pour les dégâts. S'il brûlait déjà, le décompte repart à `coups` sans
+        changer le rythme (max() : on garde le plus long des deux)."""
+        if self.bouclier_arrete(source) or (ESQUIVE_INVINCIBLE and self.esquive):
+            return
+        if self.coups_brulure == 0:                 # nouvelle brûlure : 1re perte dans 1 s
+            self.attente_brulure = INTERVALLE_BRULURE
+        self.coups_brulure = max(self.coups_brulure, coups)
+
+    def avancer_brulure(self, dt):
+        """Le compte à rebours de la brûlure : à 0, il perd DEGATS_BRULURE PV
+        (directement : ni défense, ni bouclier), il réagit comme à tout dégât
+        (clignotement rouge et cri, voir reagir_au_coup), et le
+        compte repart (+= : le retard d'une image n'est pas perdu, le rythme
+        reste exactement d'une perte par seconde)."""
+        if self.coups_brulure == 0:
+            return
+        self.attente_brulure -= dt
+        if self.attente_brulure <= 0:
+            self.pv = max(0, self.pv - DEGATS_BRULURE)
+            self.reagir_au_coup()
+            self.coups_brulure -= 1
+            self.attente_brulure += INTERVALLE_BRULURE
+
+    def reste_brulure(self):
+        """Secondes de brûlure restantes (0 s'il ne brûle pas) : les pertes
+        encore à venir après la prochaine, plus l'attente de la prochaine."""
+        if self.coups_brulure == 0:
+            return 0.0
+        return (self.coups_brulure - 1) * INTERVALLE_BRULURE + self.attente_brulure
 
     def en_rouge(self):
         """Vrai pendant les phases rouges du clignotement (voir phase_coloree),
@@ -461,6 +536,8 @@ class Joueur(Personnage):
         if not (self.attaque_en_cours or self.en_lancer or self.protege):
             self.regarder_de_cote()
             self.commencer_attaque(EPEE)
+            return True                     # le coup est parti
+        return False                        # pas maintenant (lire_attaques réessaiera)
 
     def recuperer_pm(self, pm):
         """Rend `pm` PM (fiole de mana), sans dépasser le maximum (comme soigner)."""
@@ -597,59 +674,65 @@ class Joueur(Personnage):
         return True
 
     def commencer_technique(self, nom):
-        """A + 1 à 4 : lance la technique `nom` (voir techniques.py), du
+        """A gardée : lance la technique `nom` (voir techniques.py), du
         côté où il regarde. Rien si un lancer ou une autre technique est en
         cours, ou derrière le bouclier. Un coup d'épée en cours est REMPLACÉ
         par la technique s'il n'a pas encore frappé (images avant son premier
-        coup) : en appuyant sur A puis sur le chiffre, l'épée part
-        une fraction de seconde avant que le chiffre soit lu. S'il a déjà
-        frappé, la technique attendra la fin du coup (les touches sont relues
-        à chaque image). Elle coûte technique.cout_pm PM : s'il n'en a pas assez,
-        elle ne part pas (et il ne perd rien)."""
+        coup) : l'épée part dès l'appui sur A, et c'est seulement quand A
+        est restée enfoncée DUREE_APPUI_LONG s qu'on sait que c'était une
+        technique. S'il a déjà frappé, la technique attendra la fin du coup
+        (lire_attaques réessaie à chaque image). Elle coûte technique.cout_pm
+        PM : s'il n'en a pas assez, elle ne part pas (et il ne perd rien).
+        Renvoie True si l'appui est traité (technique partie, ou refusée
+        faute de PM), False s'il faut réessayer plus tard."""
         epee_remplacable = self.attaque_en_cours is EPEE and self.image_courante < EPEE.coups[0][0]
         if (self.attaque_en_cours and not epee_remplacable) or self.en_lancer or self.protege:
-            return
+            return False
         technique = TECHNIQUES[nom]
         if self.pm < technique.cout_pm:
             self.signaler_impossible()
-            return                          # pas assez de PM : le coup d'épée continue
+            return True                     # pas assez de PM : le coup d'épée continue
         self.pm -= technique.cout_pm
         self.regarder_de_cote()
         self.commencer_attaque(technique)   # remplace le coup d'épée pas encore porté
+        return True
 
     def commencer_lancer(self):
         """S enfoncée : commence l'animation de lancer (voir avancer_lancer).
         Le couteau ne part qu'à la FIN de l'animation.
 
         Impossible sans couteau en poche, pendant un coup d'épée ou un autre
-        lancer, ou derrière le bouclier. Si on garde S enfoncée, l'animation
-        recommence dès la fin de la précédente : il lance en continu, au
-        rythme de l'animation (2 × DUREE_IMAGE_LANCER)."""
+        lancer, ou derrière le bouclier. Renvoie True si l'appui est traité
+        (lancer commencé, ou refusé faute de couteau), False s'il faut
+        réessayer plus tard (voir lire_attaques)."""
         if self.attaque_en_cours or self.en_lancer or self.protege:
-            return
+            return False
         if self.couteaux == 0:
             self.signaler_impossible()      # plus de couteau en poche
-            return
+            return True
         self.en_lancer = True
         self.suivre_fleches_de_cote()
         self.regarder_de_cote()
         self.premiere_image()
+        return True
 
     def commencer_tir_special(self, nom):
-        """S + chiffre : lance le tir spécial `nom` (voir tirs_speciaux.py).
+        """S gardée : lance le tir spécial `nom` (voir tirs_speciaux.py).
         Comme une technique : son lancer est une AttaqueContact sans coup,
         jouée par commencer_attaque ; il coûte lancer.cout_pm PM et un couteau
         (pas assez de PM ou plus de couteau : rien ne part, son « impossible ») ;
         le couteau est retiré de la poche quand il part (avancer_tir_special).
         Rien pendant une autre attaque ou derrière le bouclier. Un lancer de
         couteau normal en cours est REMPLACÉ (le couteau n'est pas encore
-        parti : il ne part qu'à la fin de son animation)."""
+        parti : il ne part qu'à la fin de son animation).
+        Renvoie True si l'appui est traité (tir parti, ou refusé faute de PM
+        ou de couteau), False s'il faut réessayer plus tard."""
         if self.attaque_en_cours or self.protege:
-            return
-        tir = TIRS_SPECIAUX[nom]
+            return False
+        tir = TIRS_SPECIAUX_PAR_ARMURE[self.armure_affichee][nom]     # aux couleurs de son armure
         if self.pm < tir.lancer.cout_pm or self.couteaux == 0:
             self.signaler_impossible()
-            return
+            return True
         self.pm -= tir.lancer.cout_pm
         self.en_lancer = False              # le couteau normal pas encore parti est oublié
         self.suivre_fleches_de_cote()       # il se tourne du côté visé
@@ -657,6 +740,7 @@ class Joueur(Personnage):
         self.tir_special = tir
         self.tir_parti = False
         self.commencer_attaque(tir.lancer)
+        return True
 
     def avancer_tir_special(self, etage):
         """Appelée à chaque image pendant une attaque (voir mettre_a_jour) :
@@ -678,8 +762,9 @@ class Joueur(Personnage):
             direction = self.lire_clavier()
             if direction.length_squared() == 0:
                 direction = self.devant()
-            for direction_lame in tir.directions(direction):
-                self.tirer(direction_lame, etage, attaque=tir.projectile)
+            # Son du vol : une seule fois pour toute la volée (avec la 1re lame).
+            for i, direction_lame in enumerate(tir.directions(direction)):
+                self.tirer(direction_lame, etage, attaque=tir.projectile, avec_son=(i == 0))
 
     def lancer_couteau(self, etage):
         """Lâche le couteau (appelé à la dernière image du lancer).
@@ -763,32 +848,55 @@ class Joueur(Personnage):
 
     # --- Mise à jour ---
 
-    def lire_attaques(self):
-        """Attaques en continu : tant que A (épée) ou S (couteaux) est
-        enfoncée, il attaque, à chaque fois que c'est possible.
+    def lire_attaques(self, dt=0.0):
+        """Lit les touches d'attaque à chaque image (get_pressed, comme pour
+        les flèches).
 
-        On regarde à chaque image si la touche est enfoncée (get_pressed,
-        comme pour les flèches). Pas besoin de compter le temps : attaquer()
-        et commencer_lancer() ne font rien tant que l'animation précédente
-        n'est pas finie, donc la suivante part dès la fin de la précédente.
-        A est lue en premier : si on appuie sur les deux en même temps,
-        c'est l'épée qui gagne.
-        A + un chiffre (dans n'importe quel ordre) : technique au contact au
-        lieu du coup d'épée. Un chiffre seul ne fait rien."""
+        Chiffres 1 à 4 : choisissent l'attaque spéciale au contact
+        (technique_choisie) ; 5 à 8 : le tir spécial (tir_choisi). Une de
+        chaque à la fois ; son symbole est bleu dans la bande du haut.
+
+        A : UN appui = UN coup d'épée, qui part dès l'appui. Si A reste
+        enfoncée DUREE_APPUI_LONG s, c'est la technique choisie qui part à
+        la place (elle remplace le coup d'épée pas encore porté, voir
+        commencer_technique). Une seule technique par appui : pour en
+        relancer une, il faut relâcher A. appui_a compte la durée de
+        l'appui ; epee_faite / special_fait retiennent ce qui a déjà été
+        fait pendant CET appui, et tout est remis à zéro quand A est relâchée.
+
+        S : exactement pareil, avec le couteau à la place de l'épée et le
+        tir choisi à la place de la technique (appui_s, couteau_fait,
+        tir_fait). Le couteau ne part qu'à la fin de son lancer : le tir
+        spécial le remplace avant (voir DUREE_APPUI_LONG)."""
         touches = pygame.key.get_pressed()
         # Le premier chiffre enfoncé, ou None. next(..., None) : le premier
         # élément de la liste, ou None si elle est vide.
         chiffre = next((nom for touche, nom in TOUCHES_TECHNIQUES.items() if touches[touche]), None)
-        if touches[pygame.K_a] and chiffre:
-            self.commencer_technique(chiffre)
-        elif touches[pygame.K_a]:
-            self.attaquer()
-        # S + un chiffre de TOUCHES_TIRS : tir spécial au lieu du couteau.
-        tir = next((nom for touche, nom in TOUCHES_TIRS.items() if touches[touche]), None)
-        if touches[pygame.K_s] and tir:
-            self.commencer_tir_special(tir)
-        elif touches[pygame.K_s]:
-            self.commencer_lancer()
+        if chiffre:
+            self.technique_choisie = chiffre
+        chiffre = next((nom for touche, nom in TOUCHES_TIRS.items() if touches[touche]), None)
+        if chiffre:
+            self.tir_choisi = chiffre
+        if touches[pygame.K_a]:
+            self.appui_a += dt
+            if self.appui_a >= DUREE_APPUI_LONG:
+                if not self.special_fait:
+                    self.special_fait = self.commencer_technique(self.technique_choisie)
+            elif not self.epee_faite:
+                self.epee_faite = self.attaquer()
+        else:                               # A relâchée : le prochain appui repart de zéro
+            self.appui_a = 0.0
+            self.epee_faite = self.special_fait = False
+        if touches[pygame.K_s]:
+            self.appui_s += dt
+            if self.appui_s >= DUREE_APPUI_LONG:
+                if not self.tir_fait:
+                    self.tir_fait = self.commencer_tir_special(self.tir_choisi)
+            elif not self.couteau_fait:
+                self.couteau_fait = self.commencer_lancer()
+        else:                               # S relâchée : le prochain appui repart de zéro
+            self.appui_s = 0.0
+            self.couteau_fait = self.tir_fait = False
 
     def mettre_a_jour(self, dt, etage, obstacles=()):
         """`obstacles` : hitbox des monstres, que le joueur ne traverse pas.
@@ -804,6 +912,7 @@ class Joueur(Personnage):
         self.attente_cri = max(0.0, self.attente_cri - dt)
         self.attente_impossible = max(0.0, self.attente_impossible - dt)
         self.avancer_soins(dt)             # potions : même pendant une attaque ou une esquive
+        self.avancer_brulure(dt)           # brûlure : quoi qu'il fasse, même pétrifié
         # Un double appui est gardé en mémoire (MEMOIRE_DOUBLE_APPUI s) : fait
         # pendant une esquive, il lance la suivante dès la fin de celle-ci
         # (on peut enchaîner les esquives) ; trop vieux, il est oublié.
@@ -829,12 +938,16 @@ class Joueur(Personnage):
             touches = pygame.key.get_pressed()
             if any(touches[t] for t in TOUCHES_BLOQUEES_PETRIFIE):
                 self.signaler_impossible()
+            # A ou S gardée pendant la pétrification : rien ne partira à la fin,
+            # il faudra relâcher la touche et appuyer de nouveau.
+            self.epee_faite = self.special_fait = True
+            self.couteau_fait = self.tir_fait = True
             return
         # Pendant une esquive, il ne fait rien d'autre (ni attaque, ni bouclier).
         if self.esquive:
             self.avancer_esquive(dt, etage, obstacles)
             return
-        self.lire_attaques()
+        self.lire_attaques(dt)
         if self.attaque_en_cours:
             # Coup d'épée ou technique : le même code que les attaques des monstres
             # (Personnage.avancer_attaque). Ses cibles : les monstres.
@@ -965,6 +1078,12 @@ class Joueur(Personnage):
         position = image.get_rect(midbottom=(self.hitbox.centerx + dx,
                                              self.hitbox.bottom + dy))
         surface.blit(image, position)
+        # Brûlure : des flammes sur son corps (le rectangle de ses pixels
+        # visibles), par-dessus lui. id(self) : sa graine de tirage (voir brulure.py).
+        if self.coups_brulure > 0:
+            corps = image.get_bounding_rect(min_alpha=128).move(position.topleft)
+            dessiner_flammes(surface, corps, self.horloge, id(self) % 100003,
+                             force_flammes(self.reste_brulure()))
 
         # Explosion du changement d'armure, par-dessus lui, centrée sur son
         # CORPS (le rectangle de ses pixels visibles), pas sur ses pieds.

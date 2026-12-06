@@ -66,6 +66,16 @@ def jouer(nom, volume=1.0):
     return None
 
 
+def arreter(canal, nom, fondu):
+    """Coupe en `fondu` millisecondes le son `nom` joué sur `canal` (le canal
+    renvoyé par jouer). Rien si canal vaut None, ou si ce canal joue déjà
+    AUTRE CHOSE : le son a pu finir tout seul, et pygame a pu redonner son
+    canal libre à un autre son (un pas, un cri…), qu'il ne faut pas couper.
+    get_sound() dit quel son le canal joue en ce moment (None : aucun)."""
+    if canal is not None and nom and canal.get_sound() is _CHARGES.get(nom):
+        canal.fadeout(fondu)
+
+
 def jouer_musique(chemin):
     """Joue en boucle la musique `chemin` (depuis le dossier du jeu).
 

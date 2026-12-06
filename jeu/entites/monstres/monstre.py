@@ -23,11 +23,11 @@ Toutes partagent la même recharge.
 
 Deux IA de déplacement (deux façons de bouger) :
   - IA « contact » (ia_contact) : il poursuit le joueur jusqu'à le toucher.
-    Pour les monstres qui ont au moins une attaque de contact.
+    Pour les espèces dont l'attribut A_DISTANCE vaut False.
   - IA « à distance » (ia_distance) : il se tient à DISTANCE_TIR_MONSTRES
     du joueur, dans un des 8 axes de tir, et ne vient jamais au contact.
-    Pour les monstres qui n'ont QUE des attaques à distance.
-Le choix est fait tout seul à partir de la liste d'attaques (a_distance).
+    Pour les espèces dont l'attribut A_DISTANCE vaut True (basilic,
+    fantôme, mage). Le même attribut sert au tirage des apparitions.
 Pour un comportement vraiment différent, une espèce peut redéfinir
 attaquer() dans sa sous-classe : c'est du polymorphisme. Jeu appelle
 monstre.mettre_a_jour() sans savoir de quel type est le monstre, et chaque
@@ -39,7 +39,7 @@ import random
 
 import pygame
 
-from config import (TAILLE_CASE, MARGE_ABANDON,
+from config import (FONDU_SON_CHARGE, TAILLE_CASE, MARGE_ABANDON, DISTANCE_SON_PLEIN, DISTANCE_SON_BORD, POIDS_SON_BORD,
                     DUREE_IMAGE_ANIMATION,
                     ECART_MIN_TIR, DISTANCE_TIR_MONSTRES, TOLERANCE_PLACEMENT,
                     DISTANCES_TIR_REPLI, FACTEUR_VITESSE_RECUL, IMMOBILISATION_TOUCHE,
@@ -49,6 +49,7 @@ from config import (TAILLE_CASE, MARGE_ABANDON,
                     NB_ECLAIRS_PARALYSIE, PERIODE_ECLAIRS_PARALYSIE,
                     APPROCHE_FACE, POIDS_ALIGNEMENT, DUREE_IMAGE_MORT, ECHELLE_PROJECTILES, PORTEE_MONSTRES,
                     BARRE_VIE_MONSTRES, MARGE_BARRE_VIE, COULEUR_BARRE_VIE)
+from jeu import sons
 from jeu.entites.attaques import AttaqueContact, AttaqueZone, Variantes, coups_autour
 from jeu.entites.depouille import Depouille
 from jeu.entites.entite import Personnage, phase_coloree, teinter, melanger
@@ -169,9 +170,19 @@ class Monstre(Personnage):
                         # un type absent de la table n'a pas d'attaque à distance
     ATTAQUES = {}       # type: (attaques…), AttaqueContact et AttaqueDistance mêlées ;
                         # en général assembler_attaques(contacts, TIRS)
-    IA_A_DISTANCE = None  # None : IA déduite de ses attaques (voir est_a_distance) ;
-                          # True / False : IA « à distance » / « contact » imposée
-                          # (le mage 3 frappe au contact mais doit garder ses distances)
+    A_DISTANCE = False  # True : monstre « à distance » (IA à distance, et
+                        # catégorie « à distance » du tirage des apparitions)
+    # Bruit de déplacement (ailes du basilic) : fichier .wav, tuple de variantes, ou
+    # None (silence). Joué quand l'animation de marche ARRIVE sur l'image
+    # IMAGE_SON_MARCHE, donc une fois par tour d'animation (voir animer).
+    # IMAGE_SON_MARCHE peut aussi être un tuple d'images (le squelette pose
+    # un pied aux images 0 et 2) : le son part à chacune.
+    SON_MARCHE = None
+    VOLUME_MARCHE = 1.0
+    IMAGE_SON_MARCHE = 0
+    # Son quand il est touché par le joueur (voir recevoir_degats), ou None.
+    SON_TOUCHE = None
+    VOLUME_TOUCHE = 1.0
     def __init__(self, centre, images, puissance):
         # On refuse un type qui n'existe pas (par exemple un fantôme de
         # type 3) : mieux vaut une erreur claire tout de suite qu'un plantage
@@ -191,6 +202,7 @@ class Monstre(Personnage):
         largeur = round(self.HITBOX[0] * self.echelle)
         hauteur = round(self.HITBOX[1] * self.echelle)
         super().__init__(centre, largeur, hauteur, vitesse, pv, defense)
+        self.distance_joueur = math.inf   # px, mise à jour à chaque image (voir volume_son) ; inf = silence
         self.recharge = 0.0             # secondes avant de pouvoir refrapper
         self.immobile = 0.0             # secondes pendant lesquelles il reste sur place (après certains tirs, ou touché)
         self.paralyse = 0.0             # secondes pendant lesquelles il est figé (couteau-éclair, voir paralyser)
@@ -252,32 +264,10 @@ class Monstre(Personnage):
             else:
                 self.planches_contact[anim] = self.deux_sens(images["contacts"][anim.animation])
         self.tir_charge = None          # (projectile, direction) pendant une animation de lancement
-        # Quelle IA ? Voir est_a_distance.
-        self.a_distance = self.est_a_distance(puissance)
         # Ses prochaines attaques, tirées au sort à l'avance selon leurs poids
         # (voir choisir_contact, choisir_loin) : une au contact, une de loin.
         self.prochain_contact = self.choisir_contact()
         self.prochaine_loin = self.choisir_loin()
-
-    @classmethod
-    def est_a_distance(cls, puissance):
-        """Vrai si un monstre de ce type n'a QUE des attaques de loin (aucune
-        attaque au contact) : il utilise alors l'IA « à distance ». On le déduit
-        de la liste d'attaques plutôt que de l'écrire à la main.
-
-        @classmethod : la méthode reçoit la CLASSE (cls = Basilic, Slime…)
-        au lieu d'un monstre (self). On peut donc l'appeler sans créer de
-        monstre : Basilic.est_a_distance(2). C'est ce que fait le tirage des
-        apparitions, qui doit savoir à l'avance quels monstres sont à distance.
-
-        Une espèce peut imposer son IA avec IA_A_DISTANCE (True ou False) :
-        le mage 3 a une frappe au contact, mais c'est un lanceur de sorts. Il
-        garde ses distances et ne frappe que si le joueur vient au contact."""
-        if cls.IA_A_DISTANCE is not None:
-            return cls.IA_A_DISTANCE
-        attaques = cls.ATTAQUES.get(puissance, ())
-        contacts = [a for a in attaques if isinstance(a, AttaqueContact) and not a.a_distance]
-        return bool(attaques) and not contacts
 
     def recevoir_degats(self, degats, source=None):
         """Comme pour tout Personnage (super() appelle la version de
@@ -293,12 +283,17 @@ class Monstre(Personnage):
         super().recevoir_degats(degats, source)
         self.immobile = max(self.immobile, IMMOBILISATION_TOUCHE)
         self.clignotement = DUREE_CLIGNOTEMENT
+        if self.SON_TOUCHE:             # son « touché » de son espèce / de son type
+            sons.jouer(self.SON_TOUCHE, self.volume_son(self.VOLUME_TOUCHE))
 
     def mourir(self, images):
         """Sa dépouille : l'animation de mort de son type ("slime2"…), agrandie
         à son échelle, retournée s'il regardait à gauche, posée là où il est.
         Si le fichier de mort manque, la liste d'images est vide : la
-        dépouille est finie tout de suite (le monstre disparaît comme avant)."""
+        dépouille est finie tout de suite (le monstre disparaît comme avant).
+        Mort pendant la charge d'un tir (laser chargé) : le son de la charge est coupé."""
+        if self.tir_charge and getattr(self, "son_attaque", None):
+            sons.arreter(*self.son_attaque, FONDU_SON_CHARGE)
         planche = images["morts"].get(f"{self.NOM}{self.puissance}", [])
         animation = self.agrandir(planche)
         if self.vers_gauche:
@@ -608,6 +603,7 @@ class Monstre(Personnage):
         Le coup peut encore « porter » sur le joueur mort : sans effet, il n'a
         plus de PV et n'est plus dessiné."""
         self.decompter_lueurs(dt)
+        self.mesurer_distance(joueur)
         if self.attaque_en_cours:
             self.avancer_contact(dt, joueur, etage)
         else:
@@ -623,6 +619,7 @@ class Monstre(Personnage):
             self.paralyse = max(0.0, self.paralyse - dt)
             self.decompter_lueurs(dt)
             return
+        self.mesurer_distance(joueur)
         case = self.case_sur_carte(carte)
         distance = carte.get(case)      # en pas ; None = trop loin
 
@@ -655,7 +652,7 @@ class Monstre(Personnage):
         direction = pygame.Vector2(0, 0)
         facteur = 1.0
         if self.en_chasse and self.immobile == 0:
-            if self.a_distance:
+            if self.A_DISTANCE:
                 direction = self.ia_distance(carte, joueur, case, etage)
                 # Il s'éloigne du joueur si sa direction et la direction du
                 # joueur font plus de 90° : leur produit scalaire est alors
@@ -673,7 +670,7 @@ class Monstre(Personnage):
         # d'être frappé, ou de tirer) : il garde alors son sens. Sinon, un
         # monstre qui fuit se retournait vers le joueur à chaque coup reçu,
         # puis repartait : il alternait sans arrêt entre droite et gauche.
-        if (direction.length_squared() == 0 and self.a_distance and self.en_chasse
+        if (direction.length_squared() == 0 and self.A_DISTANCE and self.en_chasse
                 and self.immobile == 0):
             direction = pygame.Vector2(joueur.hitbox.centerx - self.hitbox.centerx, 0)
         if direction.x < -0.1:
@@ -846,6 +843,22 @@ class Monstre(Personnage):
             return pygame.Vector2(0, 0)
         return pygame.Vector2(centre_case(suivante)) - centre
 
+    def mesurer_distance(self, joueur):
+        """Distance en ligne droite (centre à centre, px) entre lui et le joueur,
+        gardée pour le volume de ses sons. (La distance de la carte des chemins
+        ne convient pas : elle s'arrête à l'abandon de la poursuite, ≈ 700 px.)"""
+        self.distance_joueur = pygame.Vector2(self.hitbox.center).distance_to(joueur.hitbox.center)
+
+    def volume_son(self, volume):
+        """`volume` (réglé dans config.py) × un poids selon sa distance au joueur :
+        1 jusqu'à DISTANCE_SON_PLEIN, puis une baisse régulière qui vaut
+        POIDS_SON_BORD à DISTANCE_SON_BORD (le bord de la vue), et continue
+        au-delà sans descendre sous 0 (max). Exemple : à mi-chemin entre 50 et
+        860 px (455 px), poids 0,75."""
+        trajet = (self.distance_joueur - DISTANCE_SON_PLEIN) / (DISTANCE_SON_BORD - DISTANCE_SON_PLEIN)
+        poids = 1.0 if trajet <= 0 else max(0.0, 1 - (1 - POIDS_SON_BORD) * trajet)
+        return volume * poids
+
     def animer(self, dt, en_mouvement):
         """Fait défiler les images quand le monstre bouge ; à l'arrêt, il
         reste sur la première."""
@@ -854,6 +867,13 @@ class Monstre(Personnage):
         elif self.image_suivante(dt, DUREE_IMAGE_ANIMATION):
             # % (modulo) : après la dernière image, on revient à la première.
             self.image_courante %= len(self.images)
+            # Bruit de déplacement : seulement au moment où l'on ARRIVE sur
+            # l'image choisie (le coup d'aile), pas à chaque image du jeu.
+            images_son = self.IMAGE_SON_MARCHE
+            if not isinstance(images_son, tuple):   # une seule image : on en fait un tuple
+                images_son = (images_son,)
+            if self.SON_MARCHE and self.image_courante in images_son:
+                sons.jouer(self.SON_MARCHE, self.volume_son(self.VOLUME_MARCHE))
 
     def dessiner(self, surface):
         """L'image est posée sur la hitbox, centrée, le bas du dessin sur le

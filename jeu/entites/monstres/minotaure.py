@@ -19,6 +19,7 @@ from jeu.entites.monstres.monstre import (Monstre, assembler_attaques, contacts_
 class Minotaure(Monstre):
     NOM = "minotaure"
     CLASSE = 3
+    A_DISTANCE = False
     STATS = STATS_MINOTAURE
     HITBOX = HITBOX_MINOTAURE
     ECHELLES = ECHELLES_MINOTAURE

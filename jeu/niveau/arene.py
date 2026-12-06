@@ -17,7 +17,7 @@ Forme (réglages dans config.py, en pixels, convertis en cases) :
 La lave s'évapore quand le dragon est vaincu : voir Etage.mettre_a_jour_lave.
 """
 
-from config import (MUR, SOL, LAVE, MARGE_BORD, COINS_ARENE, LIGNES_LAVE_ARENE,
+from config import (MUR, SOL, LAVE, MARGE_BORD, COINS_ARENE, PASSAGE_ARENE, LIGNES_LAVE_ARENE,
                     HAUTEUR_LIGNE_LAVE, NB_DECORS_MIN, NB_DECORS_MAX)
 from jeu.niveau.generation import RAYON_MUR, choisir_cases_espacees, en_cases
 from jeu.niveau.grille import entouree_de_sol
@@ -58,8 +58,17 @@ def generer_arene(largeur, hauteur, rng):
                                (gauche + x, bas - 1 - y), (droite - 1 - x, bas - 1 - y)):
                     grille[cy][cx] = MUR
 
+    cx, cy = largeur // 2, hauteur // 2     # centre de la salle
+    # Passage à mi-hauteur : on rend au sol les lignes cy - demi à cy + demi
+    # (PASSAGE_ARENE px de haut), même si les coins y avaient mis de la roche.
+    # Sans ça, sur un petit écran, les coins du haut et du bas se rejoignent
+    # presque et la porte du joueur débouche dans un couloir trop étroit.
+    demi = en_cases(PASSAGE_ARENE) // 2
+    for y in range(cy - demi, cy + demi + 1):
+        for x in range(gauche, droite):
+            grille[y][x] = SOL
+
     # Escalier au centre, sous la lave.
-    cx, cy = largeur // 2, hauteur // 2
     escalier = (cx, cy)
 
     # Lave : des lignes de HAUTEUR_LIGNE_LAVE px, de largeurs LIGNES_LAVE_ARENE,

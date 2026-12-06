@@ -28,11 +28,11 @@ from config import (TAILLE_CASE, TAILLE_BLOC, MUR, COULEUR_SOL, TEINTE_SORTIE_FE
                     VOLUME_ESCALIER, SON_ENTREE_ESCALIER, SON_ARRIVEE_PORTE)
 from jeu import sons
 from jeu.entites.monstres import Dragon
-from jeu.entites.ricochet import Ricochet
+from jeu.entites.ricochet import Ricochet, COULEURS_ARC
 from jeu.entites.zone import Colonne
 from jeu.images import agrandir
 from jeu.niveau.arene import generer_arene, sans_lave
-from jeu.niveau.apparitions import tirer_monstre
+from jeu.niveau.apparitions import tirer_monstres
 from jeu.niveau.generation import generer_etage
 from jeu.niveau.grille import case_du_point, centre_case, entouree_de_sol
 from jeu.niveau.sorties import (SENS_ENTREE, placement_porte, point_avant, rect_escalier,
@@ -137,11 +137,11 @@ class Etage:
         tirée (déjà loin du départ, comme toutes les cases de monstres)."""
         if self.est_dernier():
             return [Dragon(centre_case(cases[0]), images, 1)] if cases else []
-        monstres = []
-        for case in cases:
-            espece, puissance = tirer_monstre(self.numero, rng)
-            monstres.append(espece(centre_case(case), images, puissance))
-        return monstres
+        # zip associe chaque case à un monstre tiré. S'il y a moins de cases
+        # que de monstres (étage trop encombré), les derniers ne sont pas posés.
+        tirage = tirer_monstres(self.numero, rng)
+        return [espece(centre_case(case), images, puissance)
+                for case, (espece, puissance) in zip(cases, tirage)]
 
     # --- Attaques gérées par l'étage ---
 
@@ -202,12 +202,15 @@ class Etage:
                 return False
         return True
 
-    def ricochet(self, premier, source, degats, impact, depart=None, effet=None):
+    def ricochet(self, premier, source, degats, impact, depart=None, effet=None, son=(None, 1.0),
+                 couleurs=None):
         """Ricochet électrique du couteau-éclair, à appeler là où le couteau
         touche son premier monstre (`premier`). Voir jeu/entites/ricochet.py.
         Le Ricochet est rangé avec les projectiles : Jeu le fait avancer et
-        le dessine comme eux."""
-        self.projectiles.append(Ricochet(self, premier, source, degats, impact, depart, effet))
+        le dessine comme eux. couleurs : celles de l'arc (None : bleu)."""
+        couleurs = couleurs or COULEURS_ARC["normale"]
+        self.projectiles.append(Ricochet(self, premier, source, degats, impact, depart, effet, son,
+                                         couleurs))
 
     # --- Salle du dragon : la lave ---
 

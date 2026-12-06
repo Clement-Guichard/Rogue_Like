@@ -1,12 +1,14 @@
-"""Ce qui s'affiche par-dessus le jeu : les barres de PV, de PM et d'XP, le
-nombre de couteaux, et
-les écrans de fin (victoire, mort). Les autres menus (étape 5) viendront ici."""
+"""Ce qui s'affiche autour du jeu : la bande du haut (barres de PV, de PM et
+d'XP, nombre de couteaux, réserves de potions, symboles des attaques
+spéciales) et les écrans de fin (victoire, mort). Les autres menus (étape 5)
+viendront ici."""
 
 import pygame
 
 from config import (COULEUR_PV, COULEUR_PM, COULEUR_XP, COULEUR_FOND_BARRE, COULEUR_TEXTE,
                     COULEUR_VICTOIRE, OPACITE_VOILE, XP_MAX, COULEUR_IMMORTEL, COULEUR_MORT,
-                    RESERVE_POTIONS_MAX)
+                    RESERVE_POTIONS_MAX, HAUTEUR_BANDEAU, COULEUR_BANDEAU,
+                    COULEUR_BORD_BANDEAU, ECART_SYMBOLES, ECART_GROUPES_SYMBOLES)
 
 LARGEUR_BARRE, HAUTEUR_BARRE = 300, 22
 LARGEUR_COMPTEUR = 90
@@ -49,10 +51,42 @@ def dessiner_reserve(ecran, x, y, tailles, images_tailles):
     return x + RESERVE_POTIONS_MAX * LARGEUR_CASE_POTION
 
 
+def dessiner_symboles(ecran, symboles, choisie, x):
+    """Un groupe de symboles d'attaques spéciales, dont le bord DROIT est à
+    `x`, dans l'ordre des touches (ordre du dictionnaire). L'attaque choisie
+    a son symbole bleu, les autres le rouge. On part de la droite et on
+    recule d'un symbole à chaque fois : la rangée est donc dessinée de
+    droite à gauche (reversed). Renvoie le x du bord GAUCHE du groupe."""
+    for nom, images in reversed(list(symboles.items())):
+        image = images["bleu" if nom == choisie else "rouge"]
+        x -= image.get_width()
+        ecran.blit(image, image.get_rect(midleft=(x, HAUTEUR_BANDEAU // 2)))
+        x -= ECART_SYMBOLES
+    return x + ECART_SYMBOLES
+
+
+def dessiner_tous_les_symboles(ecran, joueur, images):
+    """En haut à droite : les tirs spéciaux (5 à 8) contre le bord droit,
+    puis, à leur gauche, un trait vertical au milieu d'un écart de
+    ECART_GROUPES_SYMBOLES px, puis les attaques au contact (1 à 4)."""
+    x = dessiner_symboles(ecran, images["symboles_tirs"], joueur.tir_choisi,
+                          ecran.get_width() - MARGE)
+    milieu = x - ECART_GROUPES_SYMBOLES // 2
+    pygame.draw.rect(ecran, COULEUR_BORD_BANDEAU, (milieu - 1, 8, 2, HAUTEUR_BANDEAU - 18))
+    dessiner_symboles(ecran, images["symboles_techniques"], joueur.technique_choisie,
+                      x - ECART_GROUPES_SYMBOLES)
+
+
 def dessiner_interface(ecran, police, joueur, images):
-    """Barres de PV et d'XP côte à côte, en haut à gauche, puis le nombre de
-    couteaux en poche. La barre de PM est juste sous celle des PV, les
-    réserves de potions sous celle d'XP."""
+    """La bande du haut (HAUTEUR_BANDEAU px), au-dessus du jeu : barres de PV
+    et d'XP côte à côte à gauche, puis le nombre de couteaux en poche. La
+    barre de PM est juste sous celle des PV, les réserves de potions sous
+    celle d'XP. Les symboles des attaques spéciales sont à droite."""
+    largeur = ecran.get_width()
+    pygame.draw.rect(ecran, COULEUR_BANDEAU, (0, 0, largeur, HAUTEUR_BANDEAU))
+    # Trait de 2 px tout en bas de la bande : la limite avec le jeu.
+    pygame.draw.rect(ecran, COULEUR_BORD_BANDEAU, (0, HAUTEUR_BANDEAU - 2, largeur, 2))
+    dessiner_tous_les_symboles(ecran, joueur, images)
     y = 12
     dessiner_barre(ecran, police, MARGE, y, joueur.pv, joueur.pv_max, COULEUR_PV, "PV")
     dessiner_barre(ecran, police, 2 * MARGE + LARGEUR_BARRE, y, joueur.xp, XP_MAX,
@@ -66,8 +100,10 @@ def dessiner_interface(ecran, police, joueur, images):
     x = dessiner_reserve(ecran, x, y_pm, joueur.reserve["vie"], images["potions"])
     dessiner_reserve(ecran, x + ECART_RESERVES, y_pm, joueur.reserve["mana"], images["potions_mana"])
     if joueur.immortel:                 # outil de test (touche M) : on le rappelle à l'écran
+        # Dans la bande, à droite du compteur de couteaux.
         texte = police.render("IMMORTEL (test)", True, COULEUR_IMMORTEL)
-        ecran.blit(texte, (MARGE, y_pm + HAUTEUR_BARRE + 6))
+        x_texte = 4 * MARGE + 2 * LARGEUR_BARRE + LARGEUR_COMPTEUR
+        ecran.blit(texte, texte.get_rect(midleft=(x_texte, y + HAUTEUR_BARRE // 2)))
 
 
 def ecrire_centre(ecran, police, texte, couleur, y):

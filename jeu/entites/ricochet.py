@@ -17,8 +17,9 @@ Déroulement :
   - au plus REBONDS_RICOCHET rebonds.
 
 EXCEPTION à la règle « tout est sprite » (décision de Clément, 02/12) :
-l'ARC électrique est dessiné par le code (deux lignes brisées : une bleue
-épaisse, une blanche fine par-dessus), parce que sa longueur et sa
+l'ARC électrique est dessiné par le code (deux lignes brisées : une épaisse
+couleur de magie, une presque blanche fine par-dessus ; couleurs de
+l'armure du joueur, COULEURS_ARC), parce que sa longueur et sa
 direction changent à chaque fois. Le zigzag est retiré au hasard à chaque
 image : l'arc crépite. Il pâlit en DUREES_ARC (4 images). La décharge sur
 chaque monstre, elle, reste un sprite (Eclair_Impact).
@@ -34,12 +35,18 @@ import random
 
 import pygame
 
+from jeu import sons
 from config import (RAYON_RICOCHET, REBONDS_RICOCHET, INTERVALLE_RICOCHET, FORCES_ARC,
                     DUREE_IMAGE_ARC, DUREE_IMAGE_IMPACT_ECLAIR)
 
-# Couleurs de la magie bleue du joueur (règle des attaques spéciales)
-BLEU_ARC = (80, 160, 255)       # trait épais, autour
-COEUR_ARC = (240, 252, 255)     # trait fin, au milieu
+# Couleurs de l'arc : celles de la magie de l'armure (règle des attaques
+# spéciales ; mêmes couleurs que ses sprites). Pour chaque armure :
+# (trait épais, autour ; trait fin, au milieu) = (couleur « moyenne », coeur).
+COULEURS_ARC = {
+    "normale": ((80, 160, 255), (240, 252, 255)),       # bleu
+    "anthracite": ((225, 45, 48), (255, 228, 218)),     # rouge
+    "doree": ((236, 180, 46), (255, 248, 225)),         # or
+}
 
 
 def points_zigzag(a, b, graine):
@@ -67,8 +74,9 @@ def points_zigzag(a, b, graine):
     return points
 
 
-def dessiner_arc(surface, a, b, graine, force):
+def dessiner_arc(surface, a, b, graine, force, couleurs=COULEURS_ARC["normale"]):
     """Dessine l'arc de a à b sur `surface`. force de 0 à 1 : son opacité.
+    couleurs : (trait épais, trait fin), voir COULEURS_ARC.
 
     pygame.draw ne mélange pas les couleurs transparentes avec le fond :
     on dessine donc sur une petite image transparente (SRCALPHA) de la
@@ -82,8 +90,9 @@ def dessiner_arc(surface, a, b, graine, force):
     hauteur = max(y for _, y in points) - haut + marge
     calque = pygame.Surface((int(largeur) + 1, int(hauteur) + 1), pygame.SRCALPHA)
     locaux = [(x - gauche, y - haut) for x, y in points]
-    pygame.draw.lines(calque, BLEU_ARC + (round(160 * force),), False, locaux, 3)
-    pygame.draw.lines(calque, COEUR_ARC + (round(255 * force),), False, locaux, 1)
+    epais, fin = couleurs
+    pygame.draw.lines(calque, epais + (round(160 * force),), False, locaux, 3)
+    pygame.draw.lines(calque, fin + (round(255 * force),), False, locaux, 1)
     surface.blit(calque, (round(gauche), round(haut)))
 
 
@@ -100,7 +109,8 @@ class Ricochet:
     ordre_dessin = float("inf")
     lie_a_la_source = False     # continue même si le joueur meurt entre-temps
 
-    def __init__(self, etage, premier, source, degats, impact, depart=None, effet=None):
+    def __init__(self, etage, premier, source, degats, impact, depart=None, effet=None,
+                 son=(None, 1.0), couleurs=COULEURS_ARC["normale"]):
         """premier : le monstre que le couteau vient de toucher (il a déjà
         pris les dégâts du couteau).
         source : le joueur (pour savoir qui a fait les dégâts).
@@ -109,7 +119,10 @@ class Ricochet:
         depart : d'où part le premier arc (là où le couteau a touché) ;
         None : du milieu du corps du premier monstre.
         effet : fonction effet(monstre) appelée sur chaque monstre où il
-        saute (la paralysie du couteau-éclair), ou None."""
+        saute (la paralysie du couteau-éclair), ou None.
+        son : (nom du fichier, volume) joué à chaque saut, avec la décharge
+        (le son d'impact du couteau-éclair) ; (None, 1.0) : silence.
+        couleurs : celles de l'arc (COULEURS_ARC[armure du joueur])."""
         self.etage = etage
         self.source = source
         self.degats = degats
@@ -126,6 +139,8 @@ class Ricochet:
         self.decharges = []     # celle du premier monstre : l'impact du couteau lui-même
         self.depart = depart    # point de départ du PREMIER arc (ensuite : le monstre touché)
         self.effet = effet
+        self.son = son
+        self.couleurs = couleurs
 
     def mettre_a_jour(self, dt, etage, cibles):
         """Le temps avance ; à chaque INTERVALLE_RICOCHET, un rebond.
@@ -161,6 +176,7 @@ class Ricochet:
             a = self.depart                             # le premier arc part du point d'impact du couteau
         self.arcs.append((self.prochain, a, b, random.randrange(10 ** 6)))
         self.decharges.append((self.prochain, b))
+        sons.jouer(*self.son)                           # le son d'impact, à chaque saut
         self.touches.append(suivant)
         if len(self.touches) > REBONDS_RICOCHET:        # premier + 3 rebonds : c'est fini
             self.termine = True
@@ -175,7 +191,7 @@ class Ricochet:
             numero = int((self.temps - moment) / DUREE_IMAGE_ARC)
             if 0 <= numero < len(FORCES_ARC):
                 # graine + numero : un autre zigzag à chaque image (il crépite)
-                dessiner_arc(surface, a, b, graine + numero, FORCES_ARC[numero])
+                dessiner_arc(surface, a, b, graine + numero, FORCES_ARC[numero], self.couleurs)
         for moment, point in self.decharges:
             numero = int((self.temps - moment) / DUREE_IMAGE_IMPACT_ECLAIR)
             if 0 <= numero < len(self.impact):

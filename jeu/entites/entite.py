@@ -166,7 +166,13 @@ class Personnage(Entite):
         self.coup_en_cours = None
         self.touches = set()
         self.premiere_image()
-        sons.jouer(attaque.son, attaque.volume)
+        # (canal, nom) gardés pour pouvoir le couper (charge du fantôme 3 interrompue par sa mort).
+        self.son_attaque = (sons.jouer(attaque.son, self.volume_son(attaque.volume)), attaque.son)
+
+    def volume_son(self, volume):
+        """Volume auquel jouer un de SES sons réglé à `volume`. Le joueur : tel
+        quel. Un monstre redéfinit cette méthode : plus il est loin, plus c'est faible."""
+        return volume
 
     def nombre_images(self, attaque):
         """Nombre d'images de l'animation de `attaque`. Le joueur et les monstres
@@ -243,13 +249,15 @@ class Personnage(Entite):
         attaque à ses images (une dataclass figée peut servir de clé)."""
         self.tirs[attaque] = attaque.preparer_images(images)
 
-    def tirer(self, direction, etage, attaque=None):
+    def tirer(self, direction, etage, attaque=None, avec_son=True):
         """Lance un projectile de l'`attaque` dans `direction` ; il est
         ajouté à l'étage, qui le fait avancer à chaque image (voir Jeu).
         attaque : une des AttaqueDistance du personnage ; sans précision, la
         première qu'il a reçue. Ses dégâts : ceux de l'attaque + ceux du
         tireur (self.degats), comme pour les attaques physiques. Sans
-        attaque à distance, rien ne se passe."""
+        attaque à distance, rien ne se passe.
+        avec_son=False : le son du départ n'est pas joué (tir multiple : un
+        seul son pour toute la volée, voir Joueur.avancer_tir_special)."""
         # Import ici, et pas en haut du fichier : projectile.py importe déjà
         # ce fichier (Projectile hérite d'Entite). Deux fichiers qui
         # s'importent mutuellement dès leur chargement, c'est une
@@ -263,10 +271,14 @@ class Personnage(Entite):
             attaque = next(iter(self.tirs))     # la première clé du dictionnaire
         degats = attaque.degats + self.degats
         planches = self.tirs[attaque][attaque.variante(direction)]   # selon la direction
-        etage.projectiles.append(Projectile(self, direction, attaque,
-                                            planches, degats, self.hauteur_tir,
-                                            self.demi_corps, self.tirs[attaque].get("impact", ())))
-        sons.jouer(attaque.son, attaque.volume)     # son du départ (s'il y en a un)
+        projectile = Projectile(self, direction, attaque, planches, degats, self.hauteur_tir,
+                                self.demi_corps, self.tirs[attaque].get("impact", ()))
+        etage.projectiles.append(projectile)
+        if avec_son:
+            canal = sons.jouer(attaque.son, self.volume_son(attaque.volume))   # son du départ (s'il y en a un)
+            if attaque.couper_son:
+                # Le projectile garde le canal : il coupera ce son en s'arrêtant.
+                projectile.son_vol = (canal, attaque.son)
 
     # --- Déplacement ---
 

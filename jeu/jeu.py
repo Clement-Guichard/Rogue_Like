@@ -15,7 +15,7 @@ import random
 
 import pygame
 
-from config import (PART_ECRAN, TAILLE_CASE, FPS, DT_MAX, DELAI_CARTE_CHEMINS,
+from config import (PART_ECRAN_LARGEUR, PART_ECRAN_HAUTEUR, PLEIN_ECRAN, HAUTEUR_BANDEAU, TAILLE_CASE, FPS, DT_MAX, DELAI_CARTE_CHEMINS,
                     MARGE_ABANDON, LARGEUR_ETAGE, HAUTEUR_ETAGE, NB_ETAGES)
 from jeu import sons
 from jeu.entites.items import loot
@@ -35,15 +35,12 @@ TOUCHES_POTIONS = {pygame.K_d: "vie", pygame.K_f: "mana"}
 class Jeu:
     def __init__(self):
         pygame.init()
-        # Taille de la fenêtre (la « vue ») : PART_ECRAN de l'écran du joueur,
-        # arrondie à un nombre entier de cases. display.Info(), appelé AVANT
-        # set_mode, donne la résolution du bureau. min(…) : sur un très grand
-        # écran, la vue ne dépasse pas la taille d'un étage.
+        # display.Info(), appelé AVANT set_mode, donne la résolution du bureau
+        # (après, il donnerait celle de la fenêtre) : on la garde pour la suite.
         info = pygame.display.Info()
-        self.largeur_vue = min(int(info.current_w * PART_ECRAN), LARGEUR_ETAGE) // TAILLE_CASE
-        self.hauteur_vue = min(int(info.current_h * PART_ECRAN), HAUTEUR_ETAGE) // TAILLE_CASE
-        self.ecran = pygame.display.set_mode(
-            (self.largeur_vue * TAILLE_CASE, self.hauteur_vue * TAILLE_CASE))
+        self.taille_bureau = (info.current_w, info.current_h)
+        self.plein_ecran = PLEIN_ECRAN
+        self.creer_fenetre()
         self.horloge = pygame.time.Clock()
         self.images = charger_images()   # une seule fois, après set_mode
         self.police = pygame.font.Font(None, 24)   # None = police par défaut de Pygame
@@ -52,6 +49,54 @@ class Jeu:
                             "petit": pygame.font.Font(None, 32)}
         self.en_cours = True
         self.nouvelle_partie()
+
+    def creer_fenetre(self):
+        """Ouvre la fenêtre (ou passe en plein écran), et calcule la taille de
+        la vue. Appelée au lancement, puis à chaque appui sur F11.
+
+        En fenêtre : PART_ECRAN_LARGEUR × PART_ECRAN_HAUTEUR de l'écran,
+        arrondi à un nombre entier de cases. En plein écran : set_mode((0, 0),
+        FULLSCREEN) prend tout l'écran, à sa résolution ; on lit ensuite la
+        taille obtenue avec get_size().
+        Dans les deux cas : la bande de l'interface (HAUTEUR_BANDEAU px) en
+        haut, la vue en dessous. min(…) : sur un très grand écran, la vue ne
+        dépasse pas la taille d'un étage (l'étage est alors centré, avec du
+        noir autour).
+        largeur_vue / hauteur_vue : la vue en CASES entières, qui donne la
+        taille de la salle du dragon quand elle est créée.
+        RESIZABLE : la fenêtre est redimensionnable ; sans ce drapeau, Windows
+        grise le bouton « Agrandir ». Quand sa taille change (bouton Agrandir,
+        bord tiré à la souris), voir adapter_vue."""
+        if self.plein_ecran:
+            self.ecran = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        else:
+            largeur_bureau, hauteur_bureau = self.taille_bureau
+            largeur = int(largeur_bureau * PART_ECRAN_LARGEUR) // TAILLE_CASE * TAILLE_CASE
+            hauteur = ((int(hauteur_bureau * PART_ECRAN_HAUTEUR) - HAUTEUR_BANDEAU)
+                       // TAILLE_CASE * TAILLE_CASE)
+            self.ecran = pygame.display.set_mode((largeur, hauteur + HAUTEUR_BANDEAU), pygame.RESIZABLE)
+        self.adapter_vue()
+
+    def adapter_vue(self):
+        """Taille de la vue d'après celle de la fenêtre. Appelée par
+        creer_fenetre, et quand le joueur redimensionne la fenêtre
+        (VIDEORESIZE) : pygame a déjà agrandi l'image de l'écran, on la
+        relit avec display.get_surface()."""
+        self.ecran = pygame.display.get_surface()
+        largeur, hauteur = self.ecran.get_size()
+        hauteur = max(hauteur, HAUTEUR_BANDEAU + TAILLE_CASE)    # fenêtre écrasée : au moins une case de jeu
+        self.taille_vue = (min(largeur, LARGEUR_ETAGE), min(hauteur - HAUTEUR_BANDEAU, HAUTEUR_ETAGE))
+        self.largeur_vue = self.taille_vue[0] // TAILLE_CASE
+        self.hauteur_vue = self.taille_vue[1] // TAILLE_CASE
+
+    def basculer_plein_ecran(self):
+        """F11 : passe du mode fenêtre au plein écran, ou l'inverse. La partie
+        continue : seule la vue change de taille (on voit plus ou moins loin).
+        Seule exception : la salle du dragon garde la taille qu'elle avait à sa
+        création ; si elle est plus petite que la vue, elle est centrée avec du
+        noir autour, plus grande, la vue suit le joueur comme aux autres étages."""
+        self.plein_ecran = not self.plein_ecran
+        self.creer_fenetre()
 
     # --- Partie et étages ---
 
@@ -126,9 +171,13 @@ class Jeu:
         for evenement in pygame.event.get():
             if evenement.type == pygame.QUIT:
                 self.en_cours = False
+            elif evenement.type == pygame.VIDEORESIZE:
+                self.adapter_vue()              # fenêtre agrandie, réduite ou tirée à la souris
             elif evenement.type == pygame.KEYDOWN:
                 if evenement.key == pygame.K_ESCAPE:
                     self.en_cours = False
+                elif evenement.key == pygame.K_F11:
+                    self.basculer_plein_ecran()     # à tout moment, même sur les écrans de fin
                 elif self.etat in ("victoire", "mort"):
                     # Sur les écrans de fin, seules Échap (au-dessus) et Entrée comptent.
                     # Entrée relance une partie, avec une nouvelle graine.
@@ -325,9 +374,14 @@ class Jeu:
         de la fenêtre, centré sur le joueur. clamp_ip le fait rentrer dans
         l'étage : près d'un bord, la vue s'arrête au bord (on ne voit jamais
         hors de l'étage) et le joueur n'est plus au centre. Dans la salle du
-        dragon, la vue a la taille de l'étage : elle ne bouge pas."""
+        dragon, la vue a la taille de l'étage : elle ne bouge pas.
+        Si l'étage est plus petit que la vue (salle du dragon après un passage
+        en plein écran, étage plus petit que l'écran), clamp_ip CENTRE la vue
+        sur l'étage : elle dépasse alors de l'étage des deux côtés."""
         x, y = self.joueur.hitbox.center
-        vue = self.ecran.get_rect(center=(round(x), round(y)))
+        # La vue n'a pas la taille de la fenêtre : la bande du haut n'en fait pas partie.
+        vue = pygame.Rect((0, 0), self.taille_vue)
+        vue.center = (round(x), round(y))
         vue.clamp_ip(self.monde.get_rect())
         return vue
 
@@ -363,11 +417,19 @@ class Jeu:
         self.etage.dessiner_vapeur(monde)       # vapeur de la lave, devant tout le monde
         self.etage.dessiner_animation(monde)
         monde.set_clip(None)
-        # On recopie la vue à l'écran : le 3e argument de blit est la partie
-        # de l'image source à copier. Son coin haut-gauche arrive en (0, 0).
-        self.ecran.blit(monde, (0, 0), vue)
-        # L'interface (barres, écrans de fin) est dessinée sur l'écran, par-dessus :
-        # elle ne bouge pas avec la vue.
+        # On recopie la vue à l'écran, sous la bande de l'interface, centrée
+        # dans la place qui reste (elle la remplit toute, sauf si l'étage est
+        # plus petit que l'écran). Le 3e argument de blit est la partie de
+        # l'image source à copier : la partie de la vue qui est DANS l'étage
+        # (clip = intersection des deux rectangles). Autour : du noir.
+        largeur, hauteur = self.ecran.get_size()
+        x0 = (largeur - vue.width) // 2                                     # coin de la vue à l'écran
+        y0 = HAUTEUR_BANDEAU + (hauteur - HAUTEUR_BANDEAU - vue.height) // 2
+        dedans = vue.clip(monde.get_rect())
+        self.ecran.fill((0, 0, 0))
+        self.ecran.blit(monde, (x0 + dedans.x - vue.x, y0 + dedans.y - vue.y), dedans)
+        # L'interface est dessinée dans la bande du haut : elle ne bouge pas
+        # avec la vue et ne cache plus rien du jeu.
         dessiner_interface(self.ecran, self.police, self.joueur, self.images)
         if self.etat == "victoire":
             dessiner_victoire(self.ecran, self.polices_fin, self.joueur, self.temps, self.graine)
