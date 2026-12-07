@@ -27,7 +27,6 @@ de quelle classe est l'objet, il lui suffit qu'il sache faire ces choses.
 
 from dataclasses import dataclass
 
-
 from jeu.entites.entite import Entite, dans_ellipse
 
 

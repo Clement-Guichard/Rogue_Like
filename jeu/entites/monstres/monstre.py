@@ -43,7 +43,7 @@ from config import (FONDU_SON_CHARGE, TAILLE_CASE, MARGE_ABANDON, DISTANCE_SON_P
                     DUREE_IMAGE_ANIMATION,
                     ECART_MIN_TIR, DISTANCE_TIR_MONSTRES, TOLERANCE_PLACEMENT,
                     DISTANCES_TIR_REPLI, FACTEUR_VITESSE_RECUL, IMMOBILISATION_TOUCHE,
-                    DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT, COULEUR_TOUCHE,
+                    DUREE_CLIGNOTEMENT, COULEUR_TOUCHE,
                     DUREE_LUEUR_RENFORT, PERIODE_LUEUR_RENFORT, COULEUR_RENFORT,
                     COULEUR_PARALYSIE, PART_COULEUR_PARALYSIE,
                     NB_ECLAIRS_PARALYSIE, PERIODE_ECLAIRS_PARALYSIE,
@@ -77,12 +77,6 @@ def animations_de(attaques):
             yield from attaque.attaques
         elif attaque.lancer:
             yield attaque.lancer
-
-
-def agrandir_effet(planche):
-    """Images d'une planche d'effet (sceau, cône, os) agrandies comme les
-    projectiles (ECHELLE_PROJECTILES), quelle que soit la taille du monstre."""
-    return [agrandir(image, ECHELLE_PROJECTILES) for image in planche]
 
 
 def assembler_attaques(contacts, tirs):
@@ -183,6 +177,9 @@ class Monstre(Personnage):
     # Son quand il est touché par le joueur (voir recevoir_degats), ou None.
     SON_TOUCHE = None
     VOLUME_TOUCHE = 1.0
+    # Ces quatre sons peuvent être communs à l'espèce (une valeur) ou propres à
+    # chaque type (un dictionnaire {type: valeur}, comme les slimes) : voir __init__.
+
     def __init__(self, centre, images, puissance):
         # On refuse un type qui n'existe pas (par exemple un fantôme de
         # type 3) : mieux vaut une erreur claire tout de suite qu'un plantage
@@ -192,6 +189,19 @@ class Monstre(Personnage):
             raise ValueError(f"{type(self).__name__} : type {puissance} "
                              f"impossible, choisir parmi {tuple(self.STATS)}")
         self.puissance = puissance
+        # Sons de son type (voir par_type) : posés sur CE monstre, ces attributs
+        # cachent ceux de la classe ; animer et recevoir_degats les lisent ici.
+        # On lit ceux de la CLASSE (type(self)) : le dragon repasse par ici en
+        # changeant de phase, et doit repartir de la fiche, pas de l'ancien type.
+        espece = type(self)
+        self.SON_MARCHE = par_type(espece.SON_MARCHE, puissance)
+        self.VOLUME_MARCHE = par_type(espece.VOLUME_MARCHE, puissance)
+        self.SON_TOUCHE = par_type(espece.SON_TOUCHE, puissance)
+        self.VOLUME_TOUCHE = par_type(espece.VOLUME_TOUCHE, puissance)
+        # Image(s) de la marche où joue SON_MARCHE : toujours un tuple (une seule
+        # image est mise dans un tuple d'un élément), pour que animer n'ait qu'un cas.
+        images_son = espece.IMAGE_SON_MARCHE
+        self.images_son_marche = images_son if isinstance(images_son, tuple) else (images_son,)
         # On « déballe » le tuple de statistiques en quatre variables.
         # Dégâts propres (ajoutés à ceux de chaque attaque) et rythme (s entre
         # deux attaques) : voir config.py.
@@ -206,7 +216,6 @@ class Monstre(Personnage):
         self.recharge = 0.0             # secondes avant de pouvoir refrapper
         self.immobile = 0.0             # secondes pendant lesquelles il reste sur place (après certains tirs, ou touché)
         self.paralyse = 0.0             # secondes pendant lesquelles il est figé (couteau-éclair, voir paralyser)
-        self.clignotement = 0.0         # secondes de clignotement rouge restantes (après un coup reçu)
         self.lueur_renfort = 0.0        # secondes de lueur violette restantes (renforcé par un mage)
         self.en_chasse = False          # poursuit-il le joueur ?
 
@@ -246,9 +255,11 @@ class Monstre(Personnage):
             # dragon : elle n'est pas toujours dans sa liste d'attaques).
             if attaque.en_verticale:
                 self.equiper_tir(attaque.en_verticale, images)
-        # Colonnes (AttaqueZone) : leur sprite, planche agrandie comme les projectiles.
+        # Colonnes (AttaqueZone) : leur sprite, planche agrandie comme les projectiles
+        # (ECHELLE_PROJECTILES), quelle que soit la taille du monstre.
         self.sprites_zone = {
-            a: SpriteAuSol(images=tuple(agrandir_effet(images["zones"][a.animation])),
+            a: SpriteAuSol(images=tuple(agrandir(image, ECHELLE_PROJECTILES)
+                                        for image in images["zones"][a.animation]),
                            sequence=a.sequence,
                            ancre=(a.centre[0] * ECHELLE_PROJECTILES,
                                   a.centre[1] * ECHELLE_PROJECTILES),
@@ -292,7 +303,7 @@ class Monstre(Personnage):
         Si le fichier de mort manque, la liste d'images est vide : la
         dépouille est finie tout de suite (le monstre disparaît comme avant).
         Mort pendant la charge d'un tir (laser chargé) : le son de la charge est coupé."""
-        if self.tir_charge and getattr(self, "son_attaque", None):
+        if self.tir_charge:
             sons.arreter(*self.son_attaque, FONDU_SON_CHARGE)
         planche = images["morts"].get(f"{self.NOM}{self.puissance}", [])
         animation = self.agrandir(planche)
@@ -471,12 +482,6 @@ class Monstre(Personnage):
         self.tir_charge = (attaque, nouvelle or direction)
         self.vise = True
 
-    def tirer_charge(self, etage):
-        """Fin de l'animation de lancement : le projectile part dans la direction gardée."""
-        attaque, direction = self.tir_charge
-        self.tir_charge = None
-        self.tirer_projectile(attaque, direction, etage)
-
     def choisir_contact(self):
         """Tire au hasard sa prochaine attaque de contact, selon leurs poids
         (le dragon : onde de choc 0,6, combustion 0,4). None s'il n'en a pas.
@@ -508,7 +513,7 @@ class Monstre(Personnage):
         self.vers_gauche = joueur.hitbox.centerx < self.hitbox.centerx
         self.commencer_attaque(attaque)
 
-    def avancer_contact(self, dt, joueur, etage=None):
+    def avancer_contact(self, dt, joueur, etage):
         """Fait avancer l'attaque en cours (Personnage.avancer_attaque). En
         plus, pour un tir avec animation de lancement (le laser chargé) :
         dernière visée `visee` s après le début, et le projectile part quand
@@ -517,19 +522,20 @@ class Monstre(Personnage):
         charge = self.tir_charge and attaque is self.tir_charge[0].lancer
         if charge:
             self.temps_charge += dt
-            if not self.vise and self.temps_charge >= self.tir_charge[0].visee and etage:
+            if not self.vise and self.temps_charge >= self.tir_charge[0].visee:
                 self.viser_charge(joueur, etage)
         # Ses cibles : le joueur, ou les monstres pour une attaque qui vise ses
         # alliés (le sceau de soutien du mage).
-        cibles = etage.monstres if attaque.cibles == "allies" and etage else [joueur]
-        fini = self.avancer_attaque(dt, etage, cibles)
-        if fini and charge and etage:
-            self.tirer_charge(etage)
+        cibles = etage.monstres if attaque.cibles == "allies" else [joueur]
+        if self.avancer_attaque(dt, etage, cibles) and charge:
+            # Fin de l'animation de lancement : le projectile part dans la direction gardée.
+            tir, direction = self.tir_charge
+            self.tir_charge = None
+            self.tirer_projectile(tir, direction, etage)
 
     def nombre_images(self, attaque):
         """Nombre d'images d'une de ses attaques : celui de sa planche."""
         return len(self.planches_contact[attaque][0])
-
 
     def joueur_a_portee(self, joueur, portee=None):
         """Vrai si l'écart entre les deux hitbox est d'au plus `portee` px
@@ -722,6 +728,11 @@ class Monstre(Personnage):
             return pygame.Vector2(joueur.hitbox.center) - centre
         return self.direction_vers_joueur(carte, joueur, case)
 
+    def peut_aller(self, point, libres):
+        """Vrai si `point` est sur une case de `libres` (pas dans la roche) et
+        que le chemin en ligne droite jusqu'à lui est libre."""
+        return case_du_point(*point) in libres and ligne_libre(self.hitbox.center, point, libres)
+
     def point_de_face(self, joueur, etage):
         """Point où se placer pour frapper le joueur de face : même hauteur
         que lui, à côté, juste assez près pour être à portée (les deux
@@ -734,7 +745,7 @@ class Monstre(Personnage):
         libres = self.cases_libres(etage)
         for sens in (cote, -cote):
             point = pygame.Vector2(joueur.hitbox.centerx + sens * ecart, joueur.hitbox.centery)
-            if case_du_point(*point) in libres and ligne_libre(self.hitbox.center, point, libres):
+            if self.peut_aller(point, libres):
                 return point
         return None
 
@@ -779,15 +790,13 @@ class Monstre(Personnage):
         return self.direction_vers_joueur(carte, joueur, case)
 
     def point_de_tir_valable(self, point, axe, joueur, etage):
-        """Vrai si le monstre peut aller au `point` et tirer de là :
-          1. le point est sur une case praticable (pas dans la roche) ;
-          2. le chemin en ligne droite jusqu'au point est libre ;
-          3. de là, un tir dans l'axe toucherait le joueur (même test que
-             pour un vrai tir : trajectoire_touche, avec sa 1re attaque).
-        Le test 3 est le plus coûteux : on ne le fait qu'en dernier, si
-        les deux autres sont bons (and s'arrête au premier Faux)."""
+        """Vrai si le monstre peut aller au `point` (peut_aller : pas dans la
+        roche, chemin en ligne droite libre) et si, de là, un tir dans l'axe
+        toucherait le joueur (même test que pour un vrai tir :
+        trajectoire_touche, avec sa 1re attaque). Ce dernier test est le plus
+        coûteux : on ne le fait que si le point est accessible."""
         libres = self.cases_libres(etage)
-        if not (case_du_point(*point) in libres and ligne_libre(self.hitbox.center, point, libres)):
+        if not self.peut_aller(point, libres):
             return False
         if not self.attaques_distance:
             # Que des attaques au sol (mage 1) : pas de trajectoire à tester,
@@ -869,10 +878,7 @@ class Monstre(Personnage):
             self.image_courante %= len(self.images)
             # Bruit de déplacement : seulement au moment où l'on ARRIVE sur
             # l'image choisie (le coup d'aile), pas à chaque image du jeu.
-            images_son = self.IMAGE_SON_MARCHE
-            if not isinstance(images_son, tuple):   # une seule image : on en fait un tuple
-                images_son = (images_son,)
-            if self.SON_MARCHE and self.image_courante in images_son:
+            if self.SON_MARCHE and self.image_courante in self.images_son_marche:
                 sons.jouer(self.SON_MARCHE, self.volume_son(self.VOLUME_MARCHE))
 
     def dessiner(self, surface):
@@ -949,11 +955,6 @@ class Monstre(Personnage):
     def en_violet(self):
         """Vrai pendant les phases violettes de la lueur de renfort (voir phase_coloree)."""
         return phase_coloree(self.lueur_renfort, DUREE_LUEUR_RENFORT, PERIODE_LUEUR_RENFORT)
-
-    def en_rouge(self):
-        """Vrai pendant les phases rouges du clignotement (voir phase_coloree) :
-        il devient rouge TOUT DE SUITE au moment du coup."""
-        return phase_coloree(self.clignotement, DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT)
 
 
 def ligne_libre(depart, arrivee, libres, pas=TAILLE_CASE / 3):

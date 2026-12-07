@@ -185,6 +185,9 @@ ZONE_EPEE_BAS = 25            # px : et descend jusqu'à 25 px en dessous
 DEGATS_TECHNIQUES = {"lame": 30, "tourbillon": 12, "ruee": 16, "eclairs": 10}
 # PM dépensés à chaque lancement (une valeur par technique ; 10 partout pour l'instant).
 COUTS_PM_TECHNIQUES = {"lame": 30, "tourbillon": 20, "ruee": 15, "eclairs": 30}
+# Dégâts reçus par le joueur PENDANT une technique au contact (A gardée), pendant
+# toute l'animation : 0.5 = moitié moins (arrondi au-dessus, au moins 1 PV).
+FACTEUR_DEGATS_TECHNIQUE = 0.5
 # A courte = coup d'épée ; A gardée DUREE_APPUI_LONG s = l'attaque spéciale au
 # contact sélectionnée (touches 1 à 4). S courte = couteau ; S gardée = le tir
 # spécial sélectionné (touches 5 à 8). Symbole bleu en haut à droite = choisi.
@@ -789,7 +792,6 @@ PROBA_TYPES_2 = {             # mage — étage: (type 1, type 3)
 
 # --- Couleurs (R, V, B) ---
 COULEUR_SOL = (26, 31, 46)        # sol uni, comme dans la scène du créateur du pack
-PROBA_VEINE_OR = 0                # part des murs décorés d'une veine d'or (0.08 pour les remettre)
 TAILLE_ESCALIER = 40              # côté de l'escalier à l'écran (sprite 20 × 20 agrandi ECHELLE fois)
 # Sortie du dernier étage FERMÉE (dragon vivant) : l'escalier est teinté de
 # rouge (chaque couleur est multipliée par celle-ci, / 255). Ouverte : normal.

@@ -25,20 +25,14 @@ class Slime(Monstre):
     HITBOX = HITBOX_SLIME
     ECHELLES = ECHELLES_SLIME
     AGRO = AGRO_SLIME
-    # Bruit de déplacement : à l'arrivée sur l'image du slime écrasé (voir Monstre.animer).
-    # Le son et son volume dépendent du TYPE : ils sont choisis dans __init__.
+    # Bruit de déplacement : à l'arrivée sur l'image du slime écrasé (voir Monstre.animer),
+    # et son quand il est touché. Un son et un volume par TYPE : des dictionnaires
+    # {type: valeur}, où Monstre.__init__ prend ceux de son type (voir par_type).
     IMAGE_SON_MARCHE = IMAGE_SON_MARCHE_SLIME
-
-    def __init__(self, centre, images, puissance):
-        super().__init__(centre, images, puissance)
-        # Ces deux attributs, posés sur CE slime, cachent ceux de la classe
-        # (Monstre.SON_MARCHE = None) : Monstre.animer lit self.SON_MARCHE et
-        # trouve donc le son de son type.
-        self.SON_MARCHE = SONS_MARCHE_SLIME[puissance]
-        self.VOLUME_MARCHE = VOLUMES_MARCHE_SLIME[puissance]
-        # De même pour le son quand il est touché (voir Monstre.recevoir_degats).
-        self.SON_TOUCHE = SONS_TOUCHE_SLIME[puissance]
-        self.VOLUME_TOUCHE = VOLUMES_TOUCHE_SLIME[puissance]
+    SON_MARCHE = SONS_MARCHE_SLIME
+    VOLUME_MARCHE = VOLUMES_MARCHE_SLIME
+    SON_TOUCHE = SONS_TOUCHE_SLIME
+    VOLUME_TOUCHE = VOLUMES_TOUCHE_SLIME
 
     # Tir : seulement les types 3 et 4 (les clés de SPRITES_TIR_SLIME).
     TIRS = tirs_par_type("slime", SPRITES_TIR_SLIME, nombre_sprites=SPRITES_TIR_SLIME,

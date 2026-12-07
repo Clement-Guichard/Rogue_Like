@@ -6,7 +6,8 @@ joueur, les monstres et les attaques : teinter, phase_coloree, dans_ellipse."""
 import pygame
 
 from jeu import sons
-from config import VITESSE_REFERENCE, DUREE_IMAGE_ANIMATION, AFFICHER_ZONES_CONTACT, COULEUR_ZONES_CONTACT
+from config import (VITESSE_REFERENCE, DUREE_IMAGE_ANIMATION, AFFICHER_ZONES_CONTACT, COULEUR_ZONES_CONTACT,
+                    DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT)
 
 
 def teinter(image, couleur):
@@ -133,6 +134,9 @@ class Personnage(Entite):
         self.attaque_en_cours = None    # AttaqueContact jouée en ce moment, ou None
         self.coup_en_cours = None       # numéro du coup actif (plage d'images)
         self.touches = set()            # cibles déjà touchées par ce coup
+        # s de clignotement rouge restantes après un coup reçu (le joueur et les
+        # monstres le lancent et le décomptent chacun à sa façon ; voir en_rouge).
+        self.clignotement = 0.0
 
     # --- Points de vie ---
 
@@ -151,6 +155,12 @@ class Personnage(Entite):
 
     def est_mort(self):
         return self.pv == 0
+
+    def en_rouge(self):
+        """Vrai pendant les phases rouges du clignotement (voir phase_coloree) :
+        il devient rouge TOUT DE SUITE au moment du coup. La même règle pour le
+        joueur et pour les monstres (une seule durée : DUREE_CLIGNOTEMENT)."""
+        return phase_coloree(self.clignotement, DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT)
 
     def devant(self):
         """Vecteur « droit devant » sur le côté où il regarde : (1, 0) ou (-1, 0)."""

@@ -1,9 +1,9 @@
-"""Ricochet électrique du couteau-éclair (tir spécial S + 3).
+"""Ricochet électrique du couteau-éclair (tir spécial, touche 6 puis S gardée).
 
 Le couteau-éclair est un tir normal (AttaqueDistance) dont la fonction
 quand_touche est `eclair_touche` (voir tirs_speciaux.py) : quand il touche un
-premier monstre, il joue son impact (Eclair_Impact) et l'étage lance un
-Ricochet (voir Etage.ricochet) : un éclair saute de ce monstre au plus
+premier monstre, il joue son impact (Eclair_Impact) et lance un Ricochet,
+rangé avec les projectiles de l'étage : un éclair saute de ce monstre au plus
 proche qui n'a pas encore été touché, puis de celui-là au suivant, etc.
 
 Déroulement :

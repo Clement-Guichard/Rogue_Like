@@ -4,7 +4,8 @@
 Organisation du dossier jeu/ :
   jeu.py         cette boucle
   images.py      chargement des images du pack
-  interface.py   barres de PV et d'XP (puis menus)
+  sons.py        bruitages et musique
+  interface.py   bande du haut (barres, potions, symboles) et écrans de fin
   niveau/        grille, génération aléatoire, classe Etage
   entites/       Entite, Personnage, Joueur, items (potions, loot),
                  et monstres/ (un fichier par espèce)
@@ -66,7 +67,12 @@ class Jeu:
         taille de la salle du dragon quand elle est créée.
         RESIZABLE : la fenêtre est redimensionnable ; sans ce drapeau, Windows
         grise le bouton « Agrandir ». Quand sa taille change (bouton Agrandir,
-        bord tiré à la souris), voir adapter_vue."""
+        bord tiré à la souris), voir adapter_vue.
+        F11 (voir gerer_evenements) : la partie continue, seule la vue change de
+        taille (on voit plus ou moins loin). Seule exception : la salle du dragon
+        garde la taille qu'elle avait à sa création ; plus petite que la vue,
+        elle est centrée avec du noir autour ; plus grande, la vue suit le
+        joueur comme aux autres étages."""
         if self.plein_ecran:
             self.ecran = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
         else:
@@ -88,15 +94,6 @@ class Jeu:
         self.taille_vue = (min(largeur, LARGEUR_ETAGE), min(hauteur - HAUTEUR_BANDEAU, HAUTEUR_ETAGE))
         self.largeur_vue = self.taille_vue[0] // TAILLE_CASE
         self.hauteur_vue = self.taille_vue[1] // TAILLE_CASE
-
-    def basculer_plein_ecran(self):
-        """F11 : passe du mode fenêtre au plein écran, ou l'inverse. La partie
-        continue : seule la vue change de taille (on voit plus ou moins loin).
-        Seule exception : la salle du dragon garde la taille qu'elle avait à sa
-        création ; si elle est plus petite que la vue, elle est centrée avec du
-        noir autour, plus grande, la vue suit le joueur comme aux autres étages."""
-        self.plein_ecran = not self.plein_ecran
-        self.creer_fenetre()
 
     # --- Partie et étages ---
 
@@ -177,7 +174,9 @@ class Jeu:
                 if evenement.key == pygame.K_ESCAPE:
                     self.en_cours = False
                 elif evenement.key == pygame.K_F11:
-                    self.basculer_plein_ecran()     # à tout moment, même sur les écrans de fin
+                    # Plein écran <-> fenêtre, à tout moment, même sur les écrans de fin.
+                    self.plein_ecran = not self.plein_ecran
+                    self.creer_fenetre()
                 elif self.etat in ("victoire", "mort"):
                     # Sur les écrans de fin, seules Échap (au-dessus) et Entrée comptent.
                     # Entrée relance une partie, avec une nouvelle graine.
@@ -194,8 +193,6 @@ class Jeu:
                     # KEYDOWN (et non get_pressed) : garder la touche enfoncée
                     # ne vide pas la réserve d'un coup, il faut un appui par potion.
                     self.joueur.boire_reserve(TOUCHES_POTIONS[evenement.key])
-                # A (épée) et S (couteaux) ne sont plus lus ici : on peut les
-                # garder enfoncées pour attaquer en continu (Joueur.lire_attaques).
                 elif evenement.key == pygame.K_r and not self.etage.animation:
                     # Outil de test : descendre sans marcher ni disparaître. Il sort
                     # quand même d'une porte, dans le sens où il regarde.
@@ -315,9 +312,9 @@ class Jeu:
         retirés, comme les objets ramassés.
         avec_cibles=False (joueur mort) : ils finissent leur course sans
         toucher personne."""
-        # Les attaques liées à leur lanceur (colonnes et sceaux des mages, os des
-        # squelettes, regard du basilic : lie_a_la_source) disparaissent avec
-        # lui : un mage tué n'attaque plus. Les projectiles déjà lancés
+        # Les attaques liées à leur lanceur (colonnes : sceaux des mages, colonne
+        # du dragon ; lie_a_la_source) disparaissent avec lui : un mage tué
+        # n'attaque plus. Les projectiles déjà lancés
         # (boules, flèches…) continuent leur route. Les monstres morts ont été
         # retirés juste avant (voir mettre_a_jour) : « source pas dans la liste
         # des monstres » veut dire « lanceur mort ».

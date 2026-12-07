@@ -31,16 +31,11 @@ class Fantome(Monstre):
     ECHELLES = ECHELLES_FANTOME
     AGRO = AGRO_FANTOME
     # Bruit de déplacement (brume qui ondule) : à l'arrivée sur l'image du corps au
-    # plus haut (voir Monstre.animer). Le son et son volume dépendent du TYPE : ils
-    # sont choisis dans __init__.
+    # plus haut (voir Monstre.animer). Un son et un volume par TYPE : des
+    # dictionnaires {type: valeur}, où Monstre.__init__ prend ceux de son type.
     IMAGE_SON_MARCHE = IMAGE_SON_MARCHE_FANTOME
-
-    def __init__(self, centre, images, puissance):
-        super().__init__(centre, images, puissance)
-        # Posés sur CE fantôme, ces deux attributs cachent ceux de la classe
-        # (Monstre.SON_MARCHE = None) : Monstre.animer trouve le son de son type.
-        self.SON_MARCHE = SONS_MARCHE_FANTOME[puissance]
-        self.VOLUME_MARCHE = VOLUMES_MARCHE_FANTOME[puissance]
+    SON_MARCHE = SONS_MARCHE_FANTOME
+    VOLUME_MARCHE = VOLUMES_MARCHE_FANTOME
 
     # Tir : tous les types. Le laser du gros fantôme a une rémanence (une
     # position enregistrée toutes les ESPACEMENT_TIR_FANTOME images) et le

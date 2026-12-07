@@ -276,7 +276,7 @@ def portes_proches(grille, depart, sens):
     on trie les cases par distance et on teste les 4 sens sur chacune.
     C'est un générateur : chaque place est donnée (yield) dès qu'elle est
     trouvée, et le calcul s'arrête dès que poser_porte en accepte une."""
-    sol = set(cases_libres(grille))
+    sol = cases_libres(grille)          # déjà un ensemble (set)
     distances = parcours_en_largeur(depart, sol, VOISINES_4, RAYON_PORTE_MAX)
     ordre = [sens] + [s for s in PORTE_POUR_SENS if s != sens]
     for case in sorted(distances, key=distances.get):

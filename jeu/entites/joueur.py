@@ -35,7 +35,7 @@ from config import (SOIN_POTIONS, MANA_POTIONS, TAILLES_POTIONS, RESERVE_POTIONS
                     DELAI_DOUBLE_APPUI, DUREE_IMAGE_ESQUIVE, DISTANCE_ESQUIVE,
                     VITESSES_ESQUIVE, RECHARGE_ESQUIVE, ESQUIVE_INVINCIBLE, DELAI_COURSE, FACTEUR_COURSE,
                     MEMOIRE_DOUBLE_APPUI, DUREE_IMAGE_MORT_JOUEUR,
-                    DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT, COULEUR_TOUCHE,
+                    DUREE_CLIGNOTEMENT, COULEUR_TOUCHE,
                     SON_TOUCHE, VOLUME_TOUCHE, ECART_CRIS_TOUCHE,
                     SON_IMPOSSIBLE, VOLUME_IMPOSSIBLE, ECART_IMPOSSIBLE,
                     VITESSE_SOIN, SON_POTION_VIE, SON_POTION_MANA, VOLUME_POTION_VIE, VOLUME_POTION_MANA,
@@ -43,26 +43,26 @@ from config import (SOIN_POTIONS, MANA_POTIONS, TAILLES_POTIONS, RESERVE_POTIONS
                     PERIODE_CLIGNOTEMENT_SOIN,
                     DUREES_IMAGES_MARCHE, IMAGES_APPUI_MARCHE, SON_PAS, NB_SONS_PAS, VOLUME_PAS,
                     SON_ESQUIVE, VOLUME_ESQUIVE, SON_COUTEAU, VOLUME_COUTEAU,
-                    SON_PARADE, VOLUME_PARADE, DEGATS_BRULURE, INTERVALLE_BRULURE)
+                    SON_PARADE, VOLUME_PARADE, DEGATS_BRULURE, INTERVALLE_BRULURE,
+                    FACTEUR_DEGATS_TECHNIQUE)
 from jeu import sons
 from jeu.entites.techniques import EPEE, TECHNIQUES, REPERES_TECHNIQUES
 from jeu.entites.tirs_speciaux import TIRS_SPECIAUX_PAR_ARMURE
 from jeu.entites.depouille import Depouille
 from jeu.entites.brulure import dessiner_flammes, force_flammes
-from jeu.entites.entite import Personnage, phase_coloree, teinter, melanger
+from jeu.entites.entite import Personnage, teinter, melanger
 from jeu.entites.projectile import AttaqueDistance, sprites
+from jeu.images import ARMURES, cle_armure
 
 # Le couteau lancé : une attaque à distance comme celles des monstres.
 # Taille (1) et vitesse (VITESSE_TIR) par défaut, mais une hitbox doublée
 # (HITBOX_COUTEAU) : l'image reste la même, il touche plus facilement.
 # Un couteau par armure, aux couleurs de l'armure : seules les images changent
-# ("couteau", "couteau_anthracite", "couteau_doree" : voir images.py).
-COUTEAU_PAR_ARMURE = {armure: AttaqueDistance(sprites(cle), portee=PORTEE_COUTEAU, degats=DEGATS_COUTEAU,
-                                              agrandissement_hitbox=HITBOX_COUTEAU,
+# ("couteau", "couteau_anthracite", "couteau_doree" : voir images.py, cle_armure).
+COUTEAU_PAR_ARMURE = {armure: AttaqueDistance(sprites("couteau" + cle_armure(armure)), portee=PORTEE_COUTEAU,
+                                              degats=DEGATS_COUTEAU, agrandissement_hitbox=HITBOX_COUTEAU,
                                               son=SON_COUTEAU, volume=VOLUME_COUTEAU)
-                      for armure, cle in (("normale", "couteau"),
-                                          ("anthracite", "couteau_anthracite"),
-                                          ("doree", "couteau_doree"))}
+                      for armure in ARMURES}
 # Les armures dans l'ordre où il les gagne : la place dans ce tuple (0, 1, 2)
 # est le nombre de changements d'armure (voir rang_armure).
 ORDRE_ARMURES = ("normale", "anthracite", "doree")
@@ -191,25 +191,21 @@ class Joueur(Personnage):
         self.tir_parti = False
         self.protege = False                # derrière son bouclier (touche E) ?
         # Attaque spéciale au contact choisie (touches 1 à 4), lancée par A
-        # gardée DUREE_APPUI_LONG s ; son symbole est bleu dans la bande du haut.
+        # gardée DUREE_APPUI_LONG s, et tir spécial choisi (touches 5 à 8),
+        # lancé par S gardée. Leurs symboles sont bleus dans la bande du haut.
         self.technique_choisie = TECHNIQUE_DE_DEPART
-        # Appui en cours sur A (voir lire_attaques) : depuis combien de temps,
-        # et a-t-on déjà lancé le coup d'épée / traité la technique de CET appui ?
-        self.appui_a = 0.0
-        self.epee_faite = False
-        self.special_fait = False
-        # La même chose pour les tirs : tir spécial choisi (touches 5 à 8),
-        # lancé par S gardée ; appui en cours sur S.
         self.tir_choisi = TIR_DE_DEPART
-        self.appui_s = 0.0
-        self.couteau_fait = False
-        self.tir_fait = False
+        # Appui en cours sur A et sur S (voir lire_attaques) : depuis combien de
+        # temps la touche est enfoncée ("duree"), et ce qui a déjà été traité
+        # pendant CET appui : l'action courte ("court" : épée, couteau) et
+        # l'action longue ("long" : technique, tir spécial).
+        self.appuis = {touche: {"duree": 0.0, "court": False, "long": False}
+                       for touche in (pygame.K_a, pygame.K_s)}
         self.petrifie = 0.0                 # s de pétrification restantes (regard du basilic)
         # Brûlure (slime de feu, voir bruler) : pertes de PV encore à venir,
         # et s avant la prochaine.
         self.coups_brulure = 0
         self.attente_brulure = 0.0
-        self.clignotement = 0.0             # s de clignotement rouge restantes (après un coup reçu)
         self.attente_cri = 0.0              # s avant de pouvoir crier à nouveau (voir recevoir_degats)
         self.attente_impossible = 0.0       # s avant de pouvoir rejouer le son « impossible »
         # Soins en cours (potions, voir boire) : pour chaque sorte, None ou un
@@ -273,7 +269,14 @@ class Joueur(Personnage):
             return
         if ESQUIVE_INVINCIBLE and self.esquive:
             return
-        super().recevoir_degats(degats, source)
+        if self.attaque_en_cours in TECHNIQUES.values():
+            # Pendant une technique au contact (toute l'animation) : la perte
+            # habituelle (dégâts - défense, au moins 1) multipliée par
+            # FACTEUR_DEGATS_TECHNIQUE, arrondie au-dessus (ceil : 7 -> 4, 1 -> 1).
+            perte = max(1, degats - self.defense)
+            self.pv = max(0, self.pv - math.ceil(perte * FACTEUR_DEGATS_TECHNIQUE))
+        else:
+            super().recevoir_degats(degats, source)
         # Pas de réaction quand le bouclier ou l'esquive ont arrêté le coup :
         # les « return » plus haut sortent avant d'arriver ici.
         self.reagir_au_coup()
@@ -329,11 +332,6 @@ class Joueur(Personnage):
             return 0.0
         return (self.coups_brulure - 1) * INTERVALLE_BRULURE + self.attente_brulure
 
-    def en_rouge(self):
-        """Vrai pendant les phases rouges du clignotement (voir phase_coloree),
-        comme pour les monstres."""
-        return phase_coloree(self.clignotement, DUREE_CLIGNOTEMENT, PERIODE_CLIGNOTEMENT)
-
     def petrifier(self, duree, source):
         """Regard pétrifiant : il est figé `duree` secondes, sauf s'il pare.
         Deux parades (choix de Clément) :
@@ -341,9 +339,7 @@ class Joueur(Personnage):
           - il le regarde, mais abrité derrière son bouclier.
         Renvoie True s'il est pétrifié (le cône arrête alors d'essayer).
         max() : une pétrification déjà en cours n'est pas raccourcie."""
-        if not self.regarde_vers(source):
-            return False
-        if self.protege:
+        if self.protege or not self.regarde_vers(source):
             return False
         self.petrifie = max(self.petrifie, duree)
         return True
@@ -759,25 +755,25 @@ class Joueur(Personnage):
         if not self.tir_parti and self.image_courante >= tir.image_depart:
             self.tir_parti = True
             self.couteaux -= 1              # le couteau quitte la poche
-            direction = self.lire_clavier()
-            if direction.length_squared() == 0:
-                direction = self.devant()
             # Son du vol : une seule fois pour toute la volée (avec la 1re lame).
-            for i, direction_lame in enumerate(tir.directions(direction)):
+            for i, direction_lame in enumerate(tir.directions(self.direction_visee())):
                 self.tirer(direction_lame, etage, attaque=tir.projectile, avec_son=(i == 0))
 
-    def lancer_couteau(self, etage):
-        """Lâche le couteau (appelé à la dernière image du lancer).
-
-        Direction : celle des flèches enfoncées À CE MOMENT (8 directions
-        possibles) ; sans flèche, droit devant lui (le côté où il regarde).
-        Dégâts = dégâts du couteau + dégâts du joueur, comme pour l'épée.
-        """
+    def direction_visee(self):
+        """Direction d'un couteau ou d'un tir spécial : celle des flèches
+        enfoncées À CE MOMENT (8 directions possibles) ; sans flèche, droit
+        devant lui (le côté où il regarde)."""
         direction = self.lire_clavier()
         if direction.length_squared() == 0:
             direction = self.devant()
+        return direction
+
+    def lancer_couteau(self, etage):
+        """Lâche le couteau (appelé à la dernière image du lancer), dans la
+        direction visée. Dégâts = dégâts du couteau + dégâts du joueur, comme
+        pour l'épée."""
         self.couteaux -= 1
-        self.tirer(direction, etage, attaque=COUTEAU_PAR_ARMURE[self.armure_affichee])
+        self.tirer(self.direction_visee(), etage, attaque=COUTEAU_PAR_ARMURE[self.armure_affichee])
 
     # --- Esquive ---
 
@@ -860,14 +856,15 @@ class Joueur(Personnage):
         enfoncée DUREE_APPUI_LONG s, c'est la technique choisie qui part à
         la place (elle remplace le coup d'épée pas encore porté, voir
         commencer_technique). Une seule technique par appui : pour en
-        relancer une, il faut relâcher A. appui_a compte la durée de
-        l'appui ; epee_faite / special_fait retiennent ce qui a déjà été
-        fait pendant CET appui, et tout est remis à zéro quand A est relâchée.
-
+        relancer une, il faut relâcher A.
         S : exactement pareil, avec le couteau à la place de l'épée et le
-        tir choisi à la place de la technique (appui_s, couteau_fait,
-        tir_fait). Le couteau ne part qu'à la fin de son lancer : le tir
-        spécial le remplace avant (voir DUREE_APPUI_LONG)."""
+        tir choisi à la place de la technique. Le couteau ne part qu'à la
+        fin de son lancer : le tir spécial le remplace avant.
+        Les deux touches suivent donc la même règle : une boucle sur les deux.
+        Pour chacune, self.appuis[touche] compte la durée de l'appui et retient
+        ce qui a déjà été traité (les méthodes renvoient True quand l'appui est
+        traité, False s'il faut réessayer à l'image suivante) ; tout est remis
+        à zéro quand la touche est relâchée."""
         touches = pygame.key.get_pressed()
         # Le premier chiffre enfoncé, ou None. next(..., None) : le premier
         # élément de la liste, ou None si elle est vide.
@@ -877,26 +874,21 @@ class Joueur(Personnage):
         chiffre = next((nom for touche, nom in TOUCHES_TIRS.items() if touches[touche]), None)
         if chiffre:
             self.tir_choisi = chiffre
-        if touches[pygame.K_a]:
-            self.appui_a += dt
-            if self.appui_a >= DUREE_APPUI_LONG:
-                if not self.special_fait:
-                    self.special_fait = self.commencer_technique(self.technique_choisie)
-            elif not self.epee_faite:
-                self.epee_faite = self.attaquer()
-        else:                               # A relâchée : le prochain appui repart de zéro
-            self.appui_a = 0.0
-            self.epee_faite = self.special_fait = False
-        if touches[pygame.K_s]:
-            self.appui_s += dt
-            if self.appui_s >= DUREE_APPUI_LONG:
-                if not self.tir_fait:
-                    self.tir_fait = self.commencer_tir_special(self.tir_choisi)
-            elif not self.couteau_fait:
-                self.couteau_fait = self.commencer_lancer()
-        else:                               # S relâchée : le prochain appui repart de zéro
-            self.appui_s = 0.0
-            self.couteau_fait = self.tir_fait = False
+        # (touche, action courte, action longue, avec quoi lancer l'action longue)
+        for touche, court, long, choix in ((pygame.K_a, self.attaquer, self.commencer_technique,
+                                            self.technique_choisie),
+                                           (pygame.K_s, self.commencer_lancer, self.commencer_tir_special,
+                                            self.tir_choisi)):
+            appui = self.appuis[touche]
+            if not touches[touche]:         # relâchée : le prochain appui repart de zéro
+                appui.update(duree=0.0, court=False, long=False)
+                continue
+            appui["duree"] += dt
+            if appui["duree"] >= DUREE_APPUI_LONG:
+                if not appui["long"]:
+                    appui["long"] = long(choix)
+            elif not appui["court"]:
+                appui["court"] = court()
 
     def mettre_a_jour(self, dt, etage, obstacles=()):
         """`obstacles` : hitbox des monstres, que le joueur ne traverse pas.
@@ -940,8 +932,8 @@ class Joueur(Personnage):
                 self.signaler_impossible()
             # A ou S gardée pendant la pétrification : rien ne partira à la fin,
             # il faudra relâcher la touche et appuyer de nouveau.
-            self.epee_faite = self.special_fait = True
-            self.couteau_fait = self.tir_fait = True
+            for appui in self.appuis.values():
+                appui["court"] = appui["long"] = True
             return
         # Pendant une esquive, il ne fait rien d'autre (ni attaque, ni bouclier).
         if self.esquive:
@@ -1052,6 +1044,13 @@ class Joueur(Personnage):
 
     # --- Affichage ---
 
+    def rect_image(self, nom, image):
+        """Rectangle où dessiner `image`, une image de la planche `nom` : posée
+        sur la hitbox grâce à l'ancrage de la planche (le bas du dessin sur le
+        bas de la hitbox). Sert aussi aux animations d'escalier (voir Etage)."""
+        dx, dy = self.ancrages[self.armure_affichee][nom]
+        return image.get_rect(midbottom=(self.hitbox.centerx + dx, self.hitbox.bottom + dy))
+
     def dessiner(self, surface):
         """Choisit la planche (marche dans un des 4 sens ; ou attaque, lancer,
         protection, du côté où il regarde), puis pose l'image courante sur
@@ -1070,26 +1069,23 @@ class Joueur(Personnage):
         image = self.planches[nom][self.image_courante]
         if self.petrifie > 0:
             image = self.en_pierre(image)
+        couleur_soin = self.couleur_soin()
         if self.en_rouge():
             image = teinter(image, COULEUR_TOUCHE)     # coup reçu (voir recevoir_degats)
-        elif self.couleur_soin():
-            image = melanger(image, self.couleur_soin(), PART_COULEUR_SOIN)   # potion (voir boire)
-        dx, dy = self.ancrages[self.armure_affichee][nom]
-        position = image.get_rect(midbottom=(self.hitbox.centerx + dx,
-                                             self.hitbox.bottom + dy))
+        elif couleur_soin:
+            image = melanger(image, couleur_soin, PART_COULEUR_SOIN)   # potion (voir boire)
+        position = self.rect_image(nom, image)
         surface.blit(image, position)
-        # Brûlure : des flammes sur son corps (le rectangle de ses pixels
-        # visibles), par-dessus lui. id(self) : sa graine de tirage (voir brulure.py).
-        if self.coups_brulure > 0:
-            corps = image.get_bounding_rect(min_alpha=128).move(position.topleft)
-            dessiner_flammes(surface, corps, self.horloge, id(self) % 100003,
-                             force_flammes(self.reste_brulure()))
-
-        # Explosion du changement d'armure, par-dessus lui, centrée sur son
+        # Brûlure et explosion du changement d'armure : par-dessus lui, sur son
         # CORPS (le rectangle de ses pixels visibles), pas sur ses pieds.
         explosion = self.image_explosion()
-        if explosion:
+        if self.coups_brulure > 0 or explosion:
             corps = image.get_bounding_rect(min_alpha=128).move(position.topleft)
-            surface.blit(explosion, explosion.get_rect(center=corps.center))
+            if self.coups_brulure > 0:
+                # Des flammes sur son corps. id(self) : sa graine de tirage (voir brulure.py).
+                dessiner_flammes(surface, corps, self.horloge, id(self) % 100003,
+                                 force_flammes(self.reste_brulure()))
+            if explosion:
+                surface.blit(explosion, explosion.get_rect(center=corps.center))
 
         self.dessiner_zone_attaque(surface)     # seulement si AFFICHER_ZONES_CONTACT

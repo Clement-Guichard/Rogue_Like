@@ -191,7 +191,7 @@ class Dragon(Monstre):
         self.commencer_attaque(self.TRANSITION)
         self.clignotement = 0.0
 
-    def avancer_contact(self, dt, joueur, etage=None):
+    def avancer_contact(self, dt, joueur, etage):
         """Comme pour tout monstre ; mais si l'animation qui vient de finir
         est la transition, il devient le Dragon2."""
         super().avancer_contact(dt, joueur, etage)

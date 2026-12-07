@@ -20,7 +20,7 @@ import random
 import pygame
 
 from config import (TAILLE_CASE, TAILLE_BLOC, MUR, COULEUR_SOL, TEINTE_SORTIE_FERMEE,
-                    PROBA_VEINE_OR, NB_ETAGES, MARGE_MURS, ECHELLE_JOUEUR, HITBOX_JOUEUR,
+                    NB_ETAGES, MARGE_MURS, ECHELLE_JOUEUR, HITBOX_JOUEUR,
                     DUREES_DISPARITION, DUREES_APPARITION, INTERVALLE_COLONNES,
                     LAVE, SOL, DUREE_IMAGE_LAVE, COULEUR_FOND_LAVE,
                     DUREE_EVAPORATION, FONDU_CASE_LAVE, COULEUR_LAVE_REFROIDIE, PROBA_VAPEUR,
@@ -28,7 +28,6 @@ from config import (TAILLE_CASE, TAILLE_BLOC, MUR, COULEUR_SOL, TEINTE_SORTIE_FE
                     VOLUME_ESCALIER, SON_ENTREE_ESCALIER, SON_ARRIVEE_PORTE)
 from jeu import sons
 from jeu.entites.monstres import Dragon
-from jeu.entites.ricochet import Ricochet, COULEURS_ARC
 from jeu.entites.zone import Colonne
 from jeu.images import agrandir
 from jeu.niveau.arene import generer_arene, sans_lave
@@ -66,7 +65,7 @@ class Etage:
         en marchant dans ce sens."""
         self.numero = numero
         # Musique d'ambiance de l'étage : chemin du fichier depuis le dossier du
-        # jeu (D:\Rogue_Like). Jouée en boucle par Jeu.nouvel_etage (voir sons.py).
+        # jeu (D:\Rogue_Like). Jouée en boucle par Jeu.etage_suivant (voir sons.py).
         self.musique = "Musiques d'ambiance/Gouffre.wav" # "Goufre" pour l'instant
         self.largeur = largeur      # en cases (LARGEUR_ETAGE ; salle du dragon : taille de la fenêtre)
         self.hauteur = hauteur
@@ -201,16 +200,6 @@ class Etage:
             if self.est_solide(*case_du_point(ax + (bx - ax) * t, ay + (by - ay) * t), lave=False):
                 return False
         return True
-
-    def ricochet(self, premier, source, degats, impact, depart=None, effet=None, son=(None, 1.0),
-                 couleurs=None):
-        """Ricochet électrique du couteau-éclair, à appeler là où le couteau
-        touche son premier monstre (`premier`). Voir jeu/entites/ricochet.py.
-        Le Ricochet est rangé avec les projectiles : Jeu le fait avancer et
-        le dessine comme eux. couleurs : celles de l'arc (None : bleu)."""
-        couleurs = couleurs or COULEURS_ARC["normale"]
-        self.projectiles.append(Ricochet(self, premier, source, degats, impact, depart, effet, son,
-                                         couleurs))
 
     # --- Salle du dragon : la lave ---
 
@@ -462,22 +451,17 @@ class Etage:
 
     # --- Passages d'un étage à l'autre ---
 
-    @staticmethod
-    def rect_marche(joueur, sens):
-        """Rectangle de l'image 0 de la marche du joueur dans ce sens, posée
-        sur sa hitbox exactement comme dans Joueur.dessiner (avec l'ancrage
-        de la planche). Les animations d'escalier partent de là."""
-        image = joueur.planches[sens][0]
-        dx, dy = joueur.ancrages[joueur.armure_affichee][sens]
-        return image.get_rect(midbottom=(joueur.hitbox.centerx + dx, joueur.hitbox.bottom + dy))
-
     def commencer_animation(self, joueur, genre, sens):
         """Lance l'animation `genre` ("disparition" ou "apparition") dans le
         sens `sens`, à la place du joueur et dans son armure. On retient où
-        poser les images (coin haut-gauche), et le temps écoulé."""
+        poser les images (coin haut-gauche), et le temps écoulé.
+        Elle part de l'image 0 de sa marche dans ce sens, posée sur sa hitbox
+        exactement comme dans Joueur.dessiner (Joueur.rect_image), décalée de
+        DECALAGES_ANIMATION."""
         nom = f"{genre}_{sens}"
         dx, dy = DECALAGES_ANIMATION[nom]
-        coin = self.rect_marche(joueur, sens).move(dx * ECHELLE_JOUEUR, dy * ECHELLE_JOUEUR).topleft
+        marche = joueur.rect_image(sens, joueur.planches[sens][0])
+        coin = marche.move(dx * ECHELLE_JOUEUR, dy * ECHELLE_JOUEUR).topleft
         self.animation = {
             "genre": genre,
             "images": self.animations_joueur[joueur.armure_affichee][nom],
@@ -567,8 +551,6 @@ class Etage:
             for y in range(decalage, hauteur_px, TAILLE_BLOC):
                 for x in range(decalage, largeur_px, TAILLE_BLOC):
                     texture.blit(rng.choice(images["mur"]), (x, y))
-                    if decalage == 0 and rng.random() < PROBA_VEINE_OR:
-                        texture.blit(rng.choice(images["or"]), (x, y))
         return texture
 
     def creer_fond(self, images, rng, cases_decors):

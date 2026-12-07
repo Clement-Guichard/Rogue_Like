@@ -32,7 +32,7 @@ from config import (COUTS_PM_TIRS, DEGATS_TIRS, PORTEE_COUTEAU_ECLAIR, VITESSE_C
                     DEGATS_CONTACT_COURONNE, RAYONS_COURONNE, SONS_TIRS, VOLUMES_TIRS)
 from jeu.entites.attaques import AttaqueContact, Zone
 from jeu.entites.projectile import AttaqueDistance
-from jeu.entites.ricochet import COULEURS_ARC
+from jeu.entites.ricochet import COULEURS_ARC, Ricochet
 from jeu.images import ARMURES, cle_armure
 
 
@@ -104,11 +104,14 @@ def eclair_touche(projectile, cible, etage, couleurs=COULEURS_ARC["normale"]):
     paralysé, puis l'éclair ricoche (voir ricochet.py) depuis le point où le
     couteau a touché, avec les dégâts et les images d'impact du couteau ; il
     paralyse aussi chaque monstre sur lequel il saute. couleurs : celles de
-    l'arc, aux couleurs de l'armure (voir tirs_speciaux plus bas)."""
+    l'arc, aux couleurs de l'armure (voir tirs_speciaux plus bas).
+    Le Ricochet est rangé avec les projectiles de l'étage : Jeu le fait
+    avancer et le dessine comme eux."""
     paralyser_monstre(cible)
-    etage.ricochet(cible, projectile.source, projectile.degats, projectile.impact,
-                   depart=projectile.point_impact, effet=paralyser_monstre,
-                   son=(projectile.son_impact, projectile.volume_impact), couleurs=couleurs)
+    etage.projectiles.append(Ricochet(etage, cible, projectile.source, projectile.degats, projectile.impact,
+                                      depart=projectile.point_impact, effet=paralyser_monstre,
+                                      son=(projectile.son_impact, projectile.volume_impact),
+                                      couleurs=couleurs))
 
 
 def tirs_speciaux(armure):
@@ -170,4 +173,3 @@ def tirs_speciaux(armure):
 
 # Les tirs spéciaux de chaque armure : TIRS_SPECIAUX_PAR_ARMURE["doree"]["comete"]…
 TIRS_SPECIAUX_PAR_ARMURE = {armure: tirs_speciaux(armure) for armure in ARMURES}
-TIRS_SPECIAUX = TIRS_SPECIAUX_PAR_ARMURE["normale"]     # ceux de l'armure normale

@@ -19,22 +19,18 @@ from jeu.entites.attaques import AttaqueContact, Variantes, Zone
 from jeu.entites.monstres.monstre import Monstre, assembler_attaques, tirs_par_type
 
 
-def petrifier(duree, attaquant, cible):
-    """Effet du regard : la cible est pétrifiée `duree` s, sauf si elle pare
-    (dos tourné, bouclier : voir Joueur.petrifier). Renvoie False si elle a
-    paré : le regard réessaie tant que la lumière dure."""
-    return cible.petrifier(duree, attaquant)
-
-
 def regard(direction, angle):
     """Regard pétrifiant dans une direction (planche "basilic_regard_<direction>3",
     le basilic et son cône) : aucun dégât, un coup pendant les IMAGES_COUP_REGARD,
-    zone en cône orientée de `angle` degrés, effet : pétrifier."""
+    zone en cône orientée de `angle` degrés. Effet : la cible est pétrifiée
+    PETRIFICATION s, sauf si elle pare (dos tourné, bouclier : voir
+    Joueur.petrifier, qui renvoie alors False et le regard réessaie tant que
+    la lumière dure)."""
     return AttaqueContact(f"basilic_regard_{direction}3", durees=(DUREE_IMAGE_REGARD,) * IMAGES_REGARD_BASILIC,
                           degats=None,
                           coups=((IMAGES_COUP_REGARD[0], IMAGES_COUP_REGARD[-1],
                                   Zone("cone", (LONGUEUR_REGARD, DEMI_ANGLE_REGARD), angle=angle)),),
-                          effet=lambda attaquant, cible: petrifier(PETRIFICATION, attaquant, cible),
+                          effet=lambda attaquant, cible: cible.petrifier(PETRIFICATION, attaquant),
                           a_distance=True, decalage_bas=DECALAGES_BAS_REGARD[direction],
                           son=SON_REGARD_BASILIC, volume=VOLUME_REGARD_BASILIC)   # le « scanner »
 

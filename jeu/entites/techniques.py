@@ -1,5 +1,5 @@
 """Attaques physiques du joueur : le coup d'épée (A) et les techniques au
-contact (A + 1 à 4). Ce sont des AttaqueContact, exactement comme les attaques
+contact (choisies par 1 à 4, lancées par A gardée). Ce sont des AttaqueContact, exactement comme les attaques
 des monstres (voir attaques.py) : le Joueur les joue avec le même code
 (Personnage.commencer_attaque / avancer_attaque).
 
@@ -41,17 +41,17 @@ ECLAIRS = Zone("ellipse", RAYON_ECLAIRS)
 # son : bruitage joué au lancement, rangé dans le même dossier que la planche de
 # l'armure normale ; commun aux 3 armures (fabriqué par Claude outputs/bruitages/).
 TECHNIQUES = {
-    # A + 1. Lever, la lame brille, l'aura s'allonge, coup à l'image 13 (+ impact 14).
+    # 1 : lame de lumière. Lever, la lame brille, l'aura s'allonge, coup à l'image 13 (+ impact 14).
     "lame": technique("lame", durees=(0.1,) * 20, son="LameDeLumiere.wav",
                       coups=((13, 14, Zone("devant", (PORTEE_LAME, HAUT_LAME, ZONE_TECHNIQUE_BAS))),)),
-    # A + 2. Préparation (0-2), 2 tours en 1 s (3-12, puis 13-22), fin (23-27).
+    # 2 : tourbillon. Préparation (0-2), 2 tours en 1 s (3-12, puis 13-22), fin (23-27).
     "tourbillon": technique("tourbillon", durees=(0.1,) * 3 + (0.05,) * 20 + (0.1,) * 5, son="Tourbillon.wav",
                             coups=((3, 12, TOURBILLON), (13, 22, TOURBILLON))),
-    # A + 3. Préparation (0-2), ruée de 180 px (3-8), freinage (9-11). De côté seulement.
+    # 3 : ruée offensive. Préparation (0-2), ruée de 180 px (3-8), freinage (9-11). De côté seulement.
     "ruee": technique("ruee", durees=(0.1,) * 3 + (0.05,) * 6 + (0.1,) * 3, son="RueeOffensive.wav",
                       coups=((3, 8, Zone("devant", (PORTEE_RUEE, HAUT_RUEE, ZONE_TECHNIQUE_BAS))),),
                       deplacement=Deplacement((3, 8), DISTANCE_RUEE, VITESSES_RUEE)),
-    # A + 4. Lever (0-1), épée levée à la verticale (2), la foudre la frappe 6 fois
+    # 4 : déchaînement d'éclairs. Lever (0-1), épée levée à la verticale (2), la foudre la frappe 6 fois
     # (3-8), épée chargée (9), épée à l'horizontale (10), la lame touche le sol (11),
     # tempête d'1 s (12-31), fin (32-34) : 2,5 s. 4 coups de 5 images (0,25 s)
     # pendant la tempête.

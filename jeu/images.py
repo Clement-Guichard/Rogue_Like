@@ -22,7 +22,6 @@ from jeu.entites.techniques import PLANCHES_TECHNIQUES
 # Dossier du pack, trouvé à partir de l'emplacement de CE fichier : le jeu
 # marche donc quel que soit le dossier depuis lequel on lance python.
 RACINE = Path(__file__).resolve().parent.parent
-DOSSIER_ASSETS = RACINE / "DebtsInTheDepthsAssets"   # décor
 DOSSIER_MONSTRES = RACINE / "Sprites" / "Monstres"   # un sous-dossier par espèce
 # Le dragon : un sous-dossier par phase (Dragon1/, Dragon2/), chargés un par un
 # (leurs planches n'ont pas le même nombre d'images d'une phase à l'autre).
@@ -105,12 +104,10 @@ def charger_planche(chemin, largeur_image=None, echelle=ECHELLE, nombre_images=N
     (`nombre_images`) : la largeur vaut alors largeur de la planche // nombre.
     C'est utile quand la largeur change d'un type à l'autre (attaques au
     contact : minotaure 1 : 41 px, minotaures 2 et 3 : 45 px).
-    `chemin` : un chemin relatif est pris dans le pack (DOSSIER_ASSETS)."""
+    `chemin` : chemin complet du fichier (Path)."""
     # convert_alpha() convertit l'image au format de l'écran en gardant la
     # transparence : l'affichage est ensuite beaucoup plus rapide.
-    # L'opérateur / de Path assemble des chemins ; si `chemin` est déjà
-    # complet (absolu), c'est lui qui est gardé.
-    planche = pygame.image.load(DOSSIER_ASSETS / chemin).convert_alpha()
+    planche = pygame.image.load(chemin).convert_alpha()
     if largeur_image is None:
         largeur_image = planche.get_width() // nombre_images
     hauteur = planche.get_height()
@@ -366,14 +363,13 @@ def charger_images():
         for cle, images in joueur["normale"].items():
             planches.setdefault(cle, images)
     return {
-        "mur": charger_planche("Environment/sprRock.png", 20),     # 3 variantes
-        "or": charger_planche("Environment/sprGoldVein.png", 20),  # 3 incrustations, à poser sur un mur
+        "mur": charger_planche(DOSSIER_DECOR / "sprRock.png", 20),     # 3 variantes
         # Lave de la salle du dragon : 3 images d'animation (comme sprLava.gif), 20 px -> 40 px.
-        "lave": charger_planche("Environment/sprLava.png", nombre_images=3),
+        "lave": charger_planche(DOSSIER_DECOR / "sprLava.png", nombre_images=3),
         # Petits décors : 7 éléments de marécage (herbes, champignons) + 6 restes.
         # L'addition de deux listes donne une seule liste de 13 images.
-        "decors": (charger_planche("Environment/sprPropsSwamp.png", 15)
-                   + charger_planche("Environment/sprPropsCorpses.png", 12)),
+        "decors": (charger_planche(DOSSIER_DECOR / "sprPropsSwamp.png", 15)
+                   + charger_planche(DOSSIER_DECOR / "sprPropsCorpses.png", 12)),
         "joueur": joueur,
         # Disparition dans l'escalier et apparition par la porte, par armure.
         "escalier_joueur": {armure: charger_escalier_joueur(dossier, suffixe)
@@ -512,7 +508,7 @@ def charger_images():
             # Un couteau par armure, rangé dans le dossier de l'armure :
             # "couteau" (armure normale), "couteau_anthracite", "couteau_doree".
             # (_ : le suffixe ne sert pas ici ; on met _ pour une valeur ignorée.)
-            **{("couteau" if armure == "normale" else f"couteau_{armure}"):
+            **{"couteau" + cle_armure(armure):
                charger_planche(chemin_joueur(dossier, couteau),
                                echelle=ECHELLE_COUTEAUX, nombre_images=4)
                for armure, (dossier, _, couteau) in ARMURES.items()},
