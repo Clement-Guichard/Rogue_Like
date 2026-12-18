@@ -197,6 +197,9 @@ class Jeu:
                     # Outil de test : descendre sans marcher ni disparaître. Il sort
                     # quand même d'une porte, dans le sens où il regarde.
                     self.etage_suivant(self.joueur.sens)
+                elif evenement.key == pygame.K_g:
+                    # Outil de test : armure dorée (XP maximale) et 50 couteaux.
+                    self.joueur.test_dragon()
 
     def mettre_a_jour(self, dt):
         if self.etat in ("mourant", "mort"):
@@ -216,18 +219,7 @@ class Jeu:
         # Le joueur ne traverse pas les monstres… Ses coups (épée, techniques)
         # frappent pendant sa mise à jour.
         self.joueur.mettre_a_jour(dt, self.etage, [m.hitbox for m in self.etage.monstres])
-        # Les monstres tombés à 0 PV laissent leur loot
-        # (tout de suite, sous leur corps) et leur dépouille, qui joue leur
-        # animation de mort, puis ils quittent la liste des monstres. On
-        # reconstruit la liste avec seulement les vivants (retirer des
-        # éléments d'une liste pendant qu'on la parcourt cause des oublis).
-        for monstre in self.etage.monstres:
-            if monstre.est_mort():
-                xp, objets = loot(monstre, self.images, self.rng_loot, self.etage)
-                self.joueur.gagner_xp(xp)
-                self.etage.items.extend(objets)
-                self.etage.depouilles.append(monstre.mourir(self.images))
-        self.etage.monstres = [m for m in self.etage.monstres if not m.est_mort()]
+        self.retirer_monstres_morts()
         self.animer_decor(dt)
         monstres = self.etage.monstres
 
@@ -264,6 +256,20 @@ class Jeu:
         # l'escalier (l'étage joue l'animation, puis on change d'étage, plus haut).
         if self.etage.touche_escalier(self.joueur.hitbox):
             self.etage.commencer_disparition(self.joueur)
+
+    def retirer_monstres_morts(self):
+        """Les monstres tombés à 0 PV laissent leur loot (tout de suite, sous
+        leur corps) et leur dépouille, qui joue leur animation de mort, puis
+        ils quittent la liste des monstres. On reconstruit la liste avec les
+        seuls vivants (retirer des éléments d'une liste pendant qu'on la
+        parcourt cause des oublis)."""
+        for monstre in self.etage.monstres:
+            if monstre.est_mort():
+                xp, objets = loot(monstre, self.images, self.rng_loot, self.etage)
+                self.joueur.gagner_xp(xp)
+                self.etage.items.extend(objets)
+                self.etage.depouilles.append(monstre.mourir(self.images))
+        self.etage.monstres = [m for m in self.etage.monstres if not m.est_mort()]
 
     def jouer_mort(self, dt):
         """Pendant la mort du joueur, et derrière l'écran « Vous êtes mort » :
@@ -318,10 +324,15 @@ class Jeu:
         # (boules, flèches…) continuent leur route. Les monstres morts ont été
         # retirés juste avant (voir mettre_a_jour) : « source pas dans la liste
         # des monstres » veut dire « lanceur mort ».
-        self.etage.projectiles = [p for p in self.etage.projectiles
-                                  if not (getattr(p, "lie_a_la_source", False)
-                                          and p.source is not None
-                                          and p.source not in self.etage.monstres)]
+        # Leur son (sceau du mage) est coupé en fondu.
+        gardes = []
+        for p in self.etage.projectiles:
+            if (getattr(p, "lie_a_la_source", False) and p.source is not None
+                    and p.source not in self.etage.monstres):
+                p.couper_son()
+            else:
+                gardes.append(p)
+        self.etage.projectiles = gardes
         # list(...) : on parcourt une COPIE de la liste. Un projectile qui en
         # crée un autre en touchant (le couteau-éclair lance son ricochet) l'ajoute
         # à la vraie liste : le nouveau ne commencera à avancer qu'à l'image suivante.
@@ -350,9 +361,7 @@ class Jeu:
         """
         case_joueur = case_du_point(*self.joueur.hitbox.center)
         # Distance d'abandon des monstres PRÉSENTS sur l'étage (default=0 : plus
-        # aucun monstre). Avant, on prenait celle du dragon (1000 px) à tous les
-        # étages : sur les grands étages, le parcours couvrait presque tout
-        # l'étage toutes les 0,15 s, pour rien.
+        # aucun monstre) : pas celle du dragon à tous les étages.
         agro = max((monstre.AGRO for monstre in self.etage.monstres), default=0)
         abandon = agro + MARGE_ABANDON
         pas_max = math.ceil(abandon / TAILLE_CASE)
@@ -383,11 +392,24 @@ class Jeu:
         return vue
 
     def dessiner(self):
-        # Tout est dessiné dans le monde (l'étage entier), aux vraies
-        # coordonnées : aucune entité n'a besoin de savoir où est la vue.
-        # set_clip limite le dessin à la vue : ce qui tombe en dehors n'est
-        # pas dessiné, et ne coûte (presque) rien.
         vue = self.vue()
+        self.dessiner_monde(vue)
+        self.afficher_vue(vue)
+        # L'interface est dessinée dans la bande du haut : elle ne bouge pas
+        # avec la vue et ne cache rien du jeu.
+        dessiner_interface(self.ecran, self.police, self.joueur, self.images)
+        if self.etat == "victoire":
+            dessiner_victoire(self.ecran, self.polices_fin, self.joueur, self.temps, self.graine)
+        elif self.etat == "mort":
+            dessiner_mort(self.ecran, self.polices_fin, self.joueur, self.temps, self.graine,
+                          self.etage.numero)
+        pygame.display.flip()
+
+    def dessiner_monde(self, vue):
+        """Tout est dessiné dans le monde (l'étage entier), aux vraies
+        coordonnées : aucune entité n'a besoin de savoir où est la vue.
+        set_clip limite le dessin à la vue : ce qui tombe en dehors n'est
+        pas dessiné, et ne coûte (presque) rien."""
         monde = self.monde
         monde.set_clip(vue)
         self.etage.dessiner(monde)
@@ -405,35 +427,28 @@ class Jeu:
                   else [])
         entites = (self.etage.depouilles + self.etage.monstres + joueur
                    + self.etage.projectiles)
-        # Une entité peut imposer sa place avec ordre_dessin (le sceau du
-        # basilic : au sol sous tout le monde, puis son pilier devant tout le
-        # monde). getattr(e, "ordre_dessin", défaut) lit cet attribut s'il
-        # existe, sinon prend le bas de la hitbox comme avant.
+        # Une entité peut imposer sa place avec ordre_dessin (une colonne : au
+        # sol sous tout le monde, puis son pilier devant tout le monde) ;
+        # sinon, c'est le bas de sa hitbox.
         for entite in sorted(entites, key=lambda e: getattr(e, "ordre_dessin", e.hitbox.bottom)):
             entite.dessiner(monde)
         self.etage.dessiner_vapeur(monde)       # vapeur de la lave, devant tout le monde
         self.etage.dessiner_animation(monde)
         monde.set_clip(None)
-        # On recopie la vue à l'écran, sous la bande de l'interface, centrée
-        # dans la place qui reste (elle la remplit toute, sauf si l'étage est
-        # plus petit que l'écran). Le 3e argument de blit est la partie de
-        # l'image source à copier : la partie de la vue qui est DANS l'étage
-        # (clip = intersection des deux rectangles). Autour : du noir.
+
+    def afficher_vue(self, vue):
+        """Recopie la vue à l'écran, sous la bande de l'interface, centrée dans
+        la place qui reste (elle la remplit toute, sauf si l'étage est plus
+        petit que l'écran). Le 3e argument de blit est la partie de l'image
+        source à copier : la partie de la vue qui est DANS l'étage (clip =
+        intersection des deux rectangles). Autour : du noir."""
+        monde = self.monde
         largeur, hauteur = self.ecran.get_size()
         x0 = (largeur - vue.width) // 2                                     # coin de la vue à l'écran
         y0 = HAUTEUR_BANDEAU + (hauteur - HAUTEUR_BANDEAU - vue.height) // 2
         dedans = vue.clip(monde.get_rect())
         self.ecran.fill((0, 0, 0))
         self.ecran.blit(monde, (x0 + dedans.x - vue.x, y0 + dedans.y - vue.y), dedans)
-        # L'interface est dessinée dans la bande du haut : elle ne bouge pas
-        # avec la vue et ne cache plus rien du jeu.
-        dessiner_interface(self.ecran, self.police, self.joueur, self.images)
-        if self.etat == "victoire":
-            dessiner_victoire(self.ecran, self.polices_fin, self.joueur, self.temps, self.graine)
-        elif self.etat == "mort":
-            dessiner_mort(self.ecran, self.polices_fin, self.joueur, self.temps, self.graine,
-                          self.etage.numero)
-        pygame.display.flip()
 
     def lancer(self):
         while self.en_cours:

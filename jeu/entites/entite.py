@@ -16,12 +16,9 @@ def teinter(image, couleur):
 
     fill() avec BLEND_RGB_MAX garde, pour chaque pixel et chaque canal
     (rouge, vert, bleu), le plus grand des deux : le pixel ou `couleur`.
-    Avec (255, 0, 0), le rouge de tous les pixels monte au maximum, le vert
-    et le bleu ne changent pas : le dessin vire au rouge en gardant ses
-    ombres et ses reflets. « RGB » et pas « RGBA » : la transparence n'est
-    pas touchée, le fond autour du personnage reste invisible.
-    copy() : on ne modifie pas l'image d'origine, partagée par toute
-    l'animation."""
+    Avec (255, 0, 0), le dessin vire au rouge en gardant ses ombres et ses
+    reflets. « RGB » et pas « RGBA » : la transparence n'est pas touchée.
+    copy() : l'image d'origine, partagée par toute l'animation, ne change pas."""
     copie = image.copy()
     copie.fill(couleur, special_flags=pygame.BLEND_RGB_MAX)
     return copie
@@ -35,8 +32,7 @@ def melanger(image, couleur, part):
     Deux fill() sur chaque canal (rouge, vert, bleu) :
       1) BLEND_RGB_MULT par (1 - part) × 255 : le pixel × (1 - part) ;
       2) BLEND_RGB_ADD de part × couleur : on ajoute la part de la couleur.
-    Résultat : pixel × (1 - part) + couleur × part. « RGB » : la transparence
-    n'est pas touchée, le fond autour du personnage reste invisible."""
+    Résultat : pixel × (1 - part) + couleur × part (transparence intacte)."""
     copie = image.copy()
     garde = round(255 * (1 - part))
     copie.fill((garde, garde, garde), special_flags=pygame.BLEND_RGB_MULT)
@@ -48,12 +44,10 @@ def phase_coloree(reste, duree, periode):
     """Vrai pendant les phases colorées d'un clignotement qui dure `duree`
     secondes, dont il reste `reste` secondes (0 : fini).
 
-    Le temps déjà écoulé, divisé par la durée d'une phase (`periode`) et
-    arrondi vers le bas (int), numérote les phases : 0, 1, 2, 3… Les phases
-    paires (0, 2…) sont colorées, les impaires normales : % 2 donne le reste
-    de la division par 2 (0 = pair). La couleur apparaît donc TOUT DE SUITE
-    (phase 0). Sert au clignotement rouge (joueur et monstres) et à la lueur
-    violette des monstres renforcés."""
+    Le temps écoulé divisé par la durée d'une phase (`periode`) numérote les
+    phases 0, 1, 2… ; les paires sont colorées : la couleur apparaît donc TOUT
+    DE SUITE (phase 0). Sert au clignotement rouge (joueur et monstres) et à
+    la lueur violette des monstres renforcés."""
     if reste == 0:
         return False
     return int((duree - reste) / periode) % 2 == 0
@@ -269,11 +263,8 @@ class Personnage(Entite):
         avec_son=False : le son du départ n'est pas joué (tir multiple : un
         seul son pour toute la volée, voir Joueur.avancer_tir_special)."""
         # Import ici, et pas en haut du fichier : projectile.py importe déjà
-        # ce fichier (Projectile hérite d'Entite). Deux fichiers qui
-        # s'importent mutuellement dès leur chargement, c'est une
-        # « importation circulaire » : Python ne sait pas lequel finir en
-        # premier. Importé dans la méthode, il n'est chargé qu'au premier
-        # tir, quand les deux fichiers sont déjà prêts.
+        # ce fichier (Projectile hérite d'Entite). En haut, ce serait une
+        # « importation circulaire » ; ici, les deux fichiers sont déjà chargés.
         from jeu.entites.projectile import Projectile
         if not self.tirs:
             return

@@ -29,7 +29,8 @@ from config import (COUTS_PM_TIRS, DEGATS_TIRS, PORTEE_COUTEAU_ECLAIR, VITESSE_C
                     PORTEE_COMETE, VITESSE_COMETE, DUREE_IMAGE_EXPLOSION_COMETE, DECALAGE_COMETE,
                     ANGLE_EVENTAIL, NB_LAMES_EVENTAIL, PORTEE_EVENTAIL, VITESSE_EVENTAIL,
                     ANGLE_COURONNE, NB_LAMES_COURONNE, PORTEE_COURONNE, VITESSE_COURONNE,
-                    DEGATS_CONTACT_COURONNE, RAYONS_COURONNE, SONS_TIRS, VOLUMES_TIRS)
+                    DEGATS_CONTACT_COURONNE, RAYONS_COURONNE, SONS_TIRS, VOLUMES_TIRS,
+                    NB_LAMES_TIRS)
 from jeu.entites.attaques import AttaqueContact, Zone
 from jeu.entites.projectile import AttaqueDistance
 from jeu.entites.ricochet import COULEURS_ARC, Ricochet
@@ -44,6 +45,8 @@ class TirSpecial:
     projectile: AttaqueDistance     # ce qui est lancé (le même pour toutes les lames)
     angle: float = 0                # tir multiple : degrés couverts par les projectiles
     nombre: int = 1                 # nombre de projectiles (1 = tir simple)
+    nb_lames: int = 1               # coût en couteaux (NB_LAMES_TIRS) : sans assez de couteaux
+                                    # en poche, le tir ne part pas
 
     def directions(self, visee):
         """Les directions des projectiles, autour de `visee` (un Vector2).
@@ -70,16 +73,18 @@ def lancer(animation, durees, nom, coups=(), degats=None):
                           son=SONS_TIRS[nom][0], volume=VOLUMES_TIRS[nom])
 
 
-def sons_projectile(nom, couper):
-    """Les champs « son » de l'AttaqueDistance du tir `nom` : le VOL (2e son
-    du trio) et l'IMPACT (3e), au volume du tir. couper : True si le vol est
-    coupé quand le projectile touche (tir simple), False s'il va au bout (tir
-    multiple). S'utilise avec ** : AttaqueDistance(..., **sons_projectile(…)),
-    qui « déplie » le dictionnaire en arguments nommés (son=…, volume=…)."""
+def projectile(nom, sprite, portee, vitesse, couper, **reglages):
+    """L'AttaqueDistance du tir `nom` : ses dégâts (config.py), la hitbox
+    agrandie du couteau normal (HITBOX_COUTEAU), et ses sons : le VOL (2e son
+    du trio SONS_TIRS[nom]) et l'IMPACT (3e), au volume du tir. couper : True
+    si le vol est coupé quand le projectile touche (tir simple), False s'il va
+    au bout (tir multiple). Les autres réglages sont passés tels quels."""
     _, vol, impact = SONS_TIRS[nom]
     volume = VOLUMES_TIRS[nom]
-    return dict(son=vol, volume=volume, couper_son=couper,
-                son_impact=impact, volume_impact=volume)
+    return AttaqueDistance((sprite,), portee=portee, vitesse=vitesse, degats=DEGATS_TIRS[nom],
+                           agrandissement_hitbox=HITBOX_COUTEAU,
+                           son=vol, volume=volume, couper_son=couper,
+                           son_impact=impact, volume_impact=volume, **reglages)
 
 
 # LancerMagique et LancerEventail : 8 images ; élan et charge (0-3), le couteau
@@ -90,6 +95,27 @@ DUREES_LANCER_MAGIQUE = (0.1,) * 4 + (0.05,) + (0.1,) * 3
 # l'image 41, le cercle s'éteint (42-43). 0,05 s à partir de l'image 4 : 2,4 s en tout.
 DUREES_LANCER_COURONNE = (0.1,) * 4 + (0.05,) * 40
 TOUR_COURONNE = Zone("ellipse", RAYONS_COURONNE)       # ellipse au sol, centrée sur ses pieds
+PREMIERE_IMAGE_TOURS_COURONNE = 9
+IMAGES_PAR_TOUR_COURONNE = 16
+NB_TOURS_COURONNE = 2
+
+
+def coups_couronne():
+    """Un coup à chaque lame qui passe (et non un par tour) : chaque tour de
+    16 images est découpé en NB_LAMES_COURONNE (6) fenêtres, une par lame.
+    16 / 6 ne tombe pas juste : les limites sont arrondies (round), ce qui
+    donne des fenêtres de 3, 2, 3, 3, 2 et 3 images (0,15 ou 0,10 s).
+    Un monstre dans l'ellipse est touché au plus une fois par fenêtre :
+    6 coups par tour, 12 en tout.
+    Exemple, 1er tour : (9, 11), (12, 13), (14, 16), (17, 19), (20, 21), (22, 24)."""
+    coups = []
+    for tour in range(NB_TOURS_COURONNE):
+        debut = PREMIERE_IMAGE_TOURS_COURONNE + tour * IMAGES_PAR_TOUR_COURONNE
+        limites = [debut + round(k * IMAGES_PAR_TOUR_COURONNE / NB_LAMES_COURONNE)
+                   for k in range(NB_LAMES_COURONNE + 1)]
+        for premiere, suivante in zip(limites, limites[1:]):
+            coups.append((premiere, suivante - 1, TOUR_COURONNE))
+    return tuple(coups)
 
 
 # --- Couteau-éclair (S + 2) ---
@@ -129,44 +155,38 @@ def tirs_speciaux(armure):
         # impact est l'explosion (Explosion.png, 10 images de 150 × 120). L'image
         # fait 100 px de long : decalage pose sa hitbox sur la lame, à la pointe.
         "comete": TirSpecial(
+            nb_lames=NB_LAMES_TIRS["comete"],
             lancer=lancer("lancer_magique", DUREES_LANCER_MAGIQUE, "comete"),
             image_depart=4,
-            projectile=AttaqueDistance(("couteau_comete" + fin,), portee=PORTEE_COMETE,
-                                       vitesse=VITESSE_COMETE, degats=DEGATS_TIRS["comete"],
-                                       agrandissement_hitbox=HITBOX_COUTEAU,
-                                       impact="couteau_comete_impact" + fin,
-                                       duree_impact=DUREE_IMAGE_EXPLOSION_COMETE,
-                                       decalage=DECALAGE_COMETE,
-                                       **sons_projectile("comete", couper=True))),
+            projectile=projectile("comete", "couteau_comete" + fin, PORTEE_COMETE, VITESSE_COMETE,
+                                  couper=True, impact="couteau_comete_impact" + fin,
+                                  duree_impact=DUREE_IMAGE_EXPLOSION_COMETE, decalage=DECALAGE_COMETE)),
         # S + 2 : couteau-éclair.
         "eclair": TirSpecial(
+            nb_lames=NB_LAMES_TIRS["eclair"],
             lancer=lancer("lancer_magique", DUREES_LANCER_MAGIQUE, "eclair"),
             image_depart=4,
-            projectile=AttaqueDistance(("couteau_eclair" + fin,), portee=PORTEE_COUTEAU_ECLAIR,
-                                       vitesse=VITESSE_COUTEAU_ECLAIR, degats=DEGATS_TIRS["eclair"],
-                                       agrandissement_hitbox=HITBOX_COUTEAU,     # comme le couteau normal
-                                       impact="couteau_eclair_impact" + fin, quand_touche=eclair_touche_armure,
-                                       **sons_projectile("eclair", couper=True))),
+            projectile=projectile("eclair", "couteau_eclair" + fin, PORTEE_COUTEAU_ECLAIR,
+                                  VITESSE_COUTEAU_ECLAIR, couper=True, impact="couteau_eclair_impact" + fin,
+                                  quand_touche=eclair_touche_armure)),
         # S + 3 : éventail de lames (tir multiple). Le lancer ne blesse pas.
         "eventail": TirSpecial(
+            nb_lames=NB_LAMES_TIRS["eventail"],
             lancer=lancer("lancer_eventail", DUREES_LANCER_MAGIQUE, "eventail"),
             image_depart=4,
-            projectile=AttaqueDistance(("lame_lumiere" + fin,), portee=PORTEE_EVENTAIL,
-                                       vitesse=VITESSE_EVENTAIL, degats=DEGATS_TIRS["eventail"],
-                                       agrandissement_hitbox=HITBOX_COUTEAU, impact="petit_impact" + fin,
-                                       **sons_projectile("eventail", couper=False)),
+            projectile=projectile("eventail", "lame_lumiere" + fin, PORTEE_EVENTAIL, VITESSE_EVENTAIL,
+                                  couper=False, impact="petit_impact" + fin),
             angle=ANGLE_EVENTAIL, nombre=NB_LAMES_EVENTAIL),
         # S + 4 : couronne de lames (tir multiple). Pendant les 2 tours, les lames
-        # blessent au contact (un coup par tour, comme le tourbillon).
+        # blessent au contact : un coup à chaque lame qui passe (voir coups_couronne).
         "couronne": TirSpecial(
+            nb_lames=NB_LAMES_TIRS["couronne"],
             lancer=lancer("lancer_couronne", DUREES_LANCER_COURONNE, "couronne",
-                          coups=((9, 24, TOUR_COURONNE), (25, 40, TOUR_COURONNE)),
+                          coups=coups_couronne(),
                           degats=DEGATS_CONTACT_COURONNE),
             image_depart=41,
-            projectile=AttaqueDistance(("lame_lumiere" + fin,), portee=PORTEE_COURONNE,
-                                       vitesse=VITESSE_COURONNE, degats=DEGATS_TIRS["couronne"],
-                                       agrandissement_hitbox=HITBOX_COUTEAU, impact="petit_impact" + fin,
-                                       **sons_projectile("couronne", couper=False)),
+            projectile=projectile("couronne", "lame_lumiere" + fin, PORTEE_COURONNE, VITESSE_COURONNE,
+                                  couper=False, impact="petit_impact" + fin),
             angle=ANGLE_COURONNE, nombre=NB_LAMES_COURONNE),
     }
 

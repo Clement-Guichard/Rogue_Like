@@ -163,7 +163,6 @@ def poser_massifs(largeur, hauteur, rng, depart):
     for x, y in interieur:
         grille[y][x] = SOL
 
-    xmin, ymin = MARGE_BORD, MARGE_BORD
     # Zone autour du départ qui doit rester libre (sa partie dans la zone jouable).
     dans_interieur = set(interieur)
     zone_depart = [(depart[0] + i, depart[1] + j)
@@ -177,26 +176,9 @@ def poser_massifs(largeur, hauteur, rng, depart):
         if nb_sol <= objectif:
             break
         cote = rng.randint(MASSIF_MIN, MASSIF_MAX)
-        xmax, ymax = largeur - MARGE_BORD - cote, hauteur - MARGE_BORD - cote
-        if rng.random() < PART_MASSIFS_BORD:        # accroché à un bord
-            bord = rng.choice("HBGD")
-            if bord in "HB":
-                x, y = rng.randint(xmin, xmax), (ymin if bord == "H" else ymax)
-            else:
-                x, y = (xmin if bord == "G" else xmax), rng.randint(ymin, ymax)
-        else:                                       # îlot
-            x, y = rng.randint(xmin, xmax), rng.randint(ymin, ymax)
-
+        coin_max = (largeur - MARGE_BORD - cote, hauteur - MARGE_BORD - cote)
         copie = [ligne[:] for ligne in grille]      # pour annuler si refusé
-        dx, dy = rng.choice(VOISINES_4)
-        for _ in range(rng.randint(*LONGUEUR_MASSIF)):
-            for cy in range(y, y + cote):
-                for cx in range(x, x + cote):
-                    grille[cy][cx] = MUR
-            if rng.random() > PERSISTANCE:
-                dx, dy = rng.choice(VOISINES_4)
-            if xmin <= x + dx <= xmax and ymin <= y + dy <= ymax:
-                x, y = x + dx, y + dy
+        tracer_massif(grille, rng, coin_massif(rng, coin_max), cote, coin_max)
 
         # Massif accepté si la zone du départ reste libre ET si tout le sol
         # reste d'un seul tenant (le parcours depuis le départ atteint
@@ -210,6 +192,35 @@ def poser_massifs(largeur, hauteur, rng, depart):
         else:
             grille = copie                          # refusé : on annule
     return grille
+
+
+def coin_massif(rng, coin_max):
+    """Coin haut-gauche d'un nouveau massif (au plus `coin_max`) : accroché à
+    un bord de la zone jouable (presqu'île), ou n'importe où (îlot)."""
+    xmin = ymin = MARGE_BORD
+    xmax, ymax = coin_max
+    if rng.random() >= PART_MASSIFS_BORD:           # îlot
+        return rng.randint(xmin, xmax), rng.randint(ymin, ymax)
+    bord = rng.choice("HBGD")
+    if bord in "HB":
+        return rng.randint(xmin, xmax), (ymin if bord == "H" else ymax)
+    return (xmin if bord == "G" else xmax), rng.randint(ymin, ymax)
+
+
+def tracer_massif(grille, rng, coin, cote, coin_max):
+    """Le « dessinateur » part de `coin` et avance au hasard (en gardant
+    souvent sa direction, PERSISTANCE), en posant à chaque pas un carré de
+    roche de `cote` cases, sans sortir de la zone jouable."""
+    (x, y), (xmax, ymax) = coin, coin_max
+    dx, dy = rng.choice(VOISINES_4)
+    for _ in range(rng.randint(*LONGUEUR_MASSIF)):
+        for cy in range(y, y + cote):
+            for cx in range(x, x + cote):
+                grille[cy][cx] = MUR
+        if rng.random() > PERSISTANCE:
+            dx, dy = rng.choice(VOISINES_4)
+        if MARGE_BORD <= x + dx <= xmax and MARGE_BORD <= y + dy <= ymax:
+            x, y = x + dx, y + dy
 
 
 def creer_caverne(largeur, hauteur, rng, depart=None):

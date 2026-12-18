@@ -48,18 +48,15 @@ PAS_SIMULATION = 3          # px : pas de la simulation de trajectoire (voir tra
 def sprites(cle, nombre=1):
     """Clés de la liste de sprites d'une attaque : la tête, puis les images
     de rémanence. sprites("fantome3", 3) -> ("fantome3", "fantome3_2",
-    "fantome3_3") ; sprites("slime1") -> ("slime1",).
-    On renvoie un tuple (une liste qu'on ne peut plus modifier) : il doit
-    l'être, puisque AttaqueDistance est figée."""
+    "fantome3_3") ; sprites("slime1") -> ("slime1",). Un tuple, car
+    AttaqueDistance est figée."""
     return (cle,) + tuple(f"{cle}_{k}" for k in range(2, nombre + 1))
 
 
-# @dataclass écrit pour nous le constructeur __init__ à partir de la liste
-# des attributs ci-dessous : AttaqueDistance(sprites("feu"), portee=450, taille=5).
-# Un attribut avec une valeur (taille = 1) est facultatif : c'est sa valeur
-# par défaut. frozen=True interdit de modifier l'objet une fois créé : il
-# est partagé par tous les monstres d'une espèce, aucun ne doit pouvoir le
-# changer pour les autres par erreur.
+# @dataclass écrit le constructeur à partir des attributs ci-dessous :
+# AttaqueDistance(sprites("feu"), portee=450, taille=5) ; un attribut avec une
+# valeur est facultatif. frozen=True : l'objet, partagé par tous les monstres
+# d'une espèce, ne peut plus être modifié (voir attaques.py).
 @dataclass(frozen=True)
 class AttaqueDistance:
     sprites: tuple                  # clés de ses animations dans images["projectiles"] :
@@ -128,11 +125,12 @@ class AttaqueDistance:
     # (projectile.impact) ; l'étage permet de lancer autre chose. Exemple : le
     # couteau-éclair lance le ricochet (voir jeu/entites/ricochet.py, ricocher).
     quand_touche: Callable | None = None
-    # Attaque tirée à la place quand le tir est vertical (None : aucune).
-    # Le dragon : sa traînée n'a pas de version verticale, il lance alors
-    # une boule de feu. (Entre guillemets : la classe n'est pas encore
-    # finie d'écrire à cet endroit, Python lira le nom plus tard.)
-    en_verticale: "AttaqueDistance | None" = None
+    # Attaque lancée à la place quand le tir est vertical (None : aucune).
+    # Le dragon : sa traînée n'a pas de version verticale ; en phase 1, il
+    # lance alors une boule de feu (un projectile), en phase 2 ses colonnes
+    # de feu (une AttaqueZone, voir Monstre.lancer_loin). Entre guillemets :
+    # la classe n'est pas encore définie à cet endroit.
+    en_verticale: "AttaqueDistance | AttaqueZone | None" = None
 
     def hitbox(self):
         """(largeur, hauteur) de la hitbox du projectile, selon sa taille
@@ -362,8 +360,7 @@ class Projectile(Entite):
 
     def image_animation(self):
         """Numéro de l'image à montrer. En boucle (duree_boucle > 0) : selon
-        le temps écoulé, et % (modulo) fait revenir à la première image après
-        la dernière. Sinon : selon la distance parcourue, joué une seule fois."""
+        le temps écoulé. Sinon : selon la distance parcourue, joué une seule fois."""
         nombre = len(self.planches[0])
         if self.duree_boucle:
             return int(self.age / self.duree_boucle) % nombre
@@ -375,8 +372,7 @@ class Projectile(Entite):
         cibles : les personnages qu'il peut blesser (le joueur pour un
         projectile de monstre, les monstres pour un projectile du joueur).
         Seule la tête a une hitbox : la rémanence ne blesse personne."""
-        # La traînée n'avance qu'une image du jeu sur `espacement` : % (modulo)
-        # vaut 0 à l'image 0, puis à `espacement`, 2 × `espacement`…
+        # La traînée n'avance qu'une image du jeu sur `espacement`.
         enregistrer = self.images_jouees % self.espacement == 0
         self.images_jouees += 1
         self.age += dt
@@ -436,9 +432,7 @@ class Projectile(Entite):
 
     def dessiner(self, surface):
         """La traînée d'abord, du plus ancien au plus récent, puis la tête
-        par-dessus. reversed() parcourt la deque à l'envers ; enumerate
-        donne aussi le rang k de chaque élément : traine[k] utilise la
-        planche k + 1 (la planche 0 est celle de la tête)."""
+        par-dessus. traine[k] utilise la planche k + 1 (la 0 est la tête)."""
         for k, etat in reversed(list(enumerate(self.traine))):
             if etat is not None:
                 if self.duree_boucle:

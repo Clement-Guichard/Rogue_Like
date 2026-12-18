@@ -113,11 +113,19 @@ def ecrire_centre(ecran, police, texte, couleur, y):
 
 
 def voiler(ecran):
-    """Pose un voile noir à moitié transparent sur tout l'écran : le jeu,
-    figé, reste visible derrière l'écran de fin."""
+    """Pose un voile noir à moitié transparent sur tout l'écran (une Surface
+    avec transparence, SRCALPHA) : le jeu, figé, reste visible derrière
+    l'écran de fin."""
     voile = pygame.Surface(ecran.get_size(), pygame.SRCALPHA)
     voile.fill((0, 0, 0, OPACITE_VOILE))
     ecran.blit(voile, (0, 0))
+
+
+def texte_temps(temps):
+    """Durée de la partie (s) en minutes et secondes : 135 -> "2 min 15 s".
+    divmod donne le quotient et le reste ; :02d écrit au moins 2 chiffres (5 -> « 05 »)."""
+    minutes, secondes = divmod(int(temps), 60)
+    return f"{minutes} min {secondes:02d} s"
 
 
 def dessiner_mort(ecran, polices, joueur, temps, graine, numero_etage):
@@ -126,9 +134,8 @@ def dessiner_mort(ecran, polices, joueur, temps, graine, numero_etage):
     choix (Entrée : relancer une partie ; Échap : quitter, voir Jeu.gerer_evenements)."""
     voiler(ecran)
     milieu = ecran.get_height() // 2
-    minutes, secondes = divmod(int(temps), 60)
     ecrire_centre(ecran, polices["titre"], "Vous êtes mort", COULEUR_MORT, milieu - 100)
-    resume = f"Étage {numero_etage}   -   Temps : {minutes} min {secondes:02d} s   -   XP : {joueur.xp}"
+    resume = f"Étage {numero_etage}   -   Temps : {texte_temps(temps)}   -   XP : {joueur.xp}"
     ecrire_centre(ecran, polices["petit"], resume, COULEUR_TEXTE, milieu - 10)
     ecrire_centre(ecran, polices["texte"], f"Graine du donjon : {graine}", COULEUR_TEXTE, milieu + 35)
     ecrire_centre(ecran, polices["petit"], "Entrée : relancer        Échap : quitter",
@@ -136,26 +143,17 @@ def dessiner_mort(ecran, polices, joueur, temps, graine, numero_etage):
 
 
 def dessiner_victoire(ecran, polices, joueur, temps, graine):
-    """Écran de fin, quand on sort du donjon : un voile sombre sur le jeu
-    (qui reste visible derrière, figé), puis les félicitations et un résumé.
-
-    Le voile est une Surface de la taille de l'écran, avec transparence
-    (SRCALPHA), remplie de noir à moitié opaque : posée sur l'écran, elle
-    l'assombrit sans le cacher.
+    """Écran de fin, quand on sort du donjon : un voile sombre sur le jeu,
+    puis les félicitations et un résumé.
     polices : dictionnaire {"titre", "texte", "petit"} créé une fois par Jeu.
-    temps : durée de la partie, en secondes.
-    """
+    temps : durée de la partie, en secondes."""
     voiler(ecran)
-
     milieu = ecran.get_height() // 2
-    # divmod(a, b) donne le quotient et le reste : 135 s -> (2, 15) = 2 min 15 s.
-    minutes, secondes = divmod(int(temps), 60)
     ecrire_centre(ecran, polices["titre"], "Victoire !", COULEUR_VICTOIRE, milieu - 120)
     ecrire_centre(ecran, polices["texte"], "Le dragon est vaincu et vous êtes sorti du donjon.",
                   COULEUR_TEXTE, milieu - 30)
     ecrire_centre(ecran, polices["texte"], "Félicitations, chevalier !", COULEUR_TEXTE, milieu + 15)
-    # :02d = nombre entier écrit sur 2 chiffres au moins (5 -> « 05 »).
-    resume = f"Temps : {minutes} min {secondes:02d} s   -   XP : {joueur.xp}   -   PV : {joueur.pv} / {joueur.pv_max}"
+    resume = f"Temps : {texte_temps(temps)}   -   XP : {joueur.xp}   -   PV : {joueur.pv} / {joueur.pv_max}"
     ecrire_centre(ecran, polices["petit"], resume, COULEUR_TEXTE, milieu + 80)
     ecrire_centre(ecran, polices["petit"], f"Graine du donjon : {graine}", COULEUR_TEXTE, milieu + 110)
     ecrire_centre(ecran, polices["petit"], "Entrée : rejouer        Échap : quitter",

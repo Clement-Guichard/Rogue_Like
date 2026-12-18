@@ -43,7 +43,7 @@ from config import (SOIN_POTIONS, MANA_POTIONS, TAILLES_POTIONS, RESERVE_POTIONS
                     PERIODE_CLIGNOTEMENT_SOIN,
                     DUREES_IMAGES_MARCHE, IMAGES_APPUI_MARCHE, SON_PAS, NB_SONS_PAS, VOLUME_PAS,
                     SON_ESQUIVE, VOLUME_ESQUIVE, SON_COUTEAU, VOLUME_COUTEAU,
-                    SON_PARADE, VOLUME_PARADE, DEGATS_BRULURE, INTERVALLE_BRULURE,
+                    SON_PARADE, VOLUME_PARADE, SON_TRANSFORMATION, VOLUME_TRANSFORMATION, DEGATS_BRULURE, INTERVALLE_BRULURE,
                     FACTEUR_DEGATS_TECHNIQUE)
 from jeu import sons
 from jeu.entites.techniques import EPEE, TECHNIQUES, REPERES_TECHNIQUES
@@ -128,11 +128,16 @@ def ancrage_technique(nom, planche):
       dx = demi-largeur de l'image - x de l'axe ;
       dy = hauteur de l'image - y des pieds.
     Vers la gauche (miroir), l'axe est à (largeur - x) : dx change de signe."""
-    repere = REPERES_TECHNIQUES[nom.rsplit("_", 1)[0]]      # "ruee_gauche" -> "ruee"
+    repere = REPERES_TECHNIQUES[nom_technique(nom)]
     x, y = (v * ECHELLE_JOUEUR for v in repere)
     image = planche[0]
     dx = image.get_width() / 2 - x
     return (-dx if nom.endswith("_gauche") else dx), image.get_height() - y
+
+
+def nom_technique(nom):
+    """Nom d'une planche sans son côté : "ruee_gauche" -> "ruee"."""
+    return nom.rsplit("_", 1)[0]
 
 
 def ancrage_esquive(nom, planche, planches):
@@ -152,6 +157,15 @@ def ancrage_esquive(nom, planche, planches):
     return (-dx if vue == "gauche" else dx), dy + marge_bas
 
 
+def ancrage_planche(nom, planche, planches):
+    """Décalage d'une planche : chaque famille de planches a sa façon de le mesurer."""
+    if nom.startswith("esquive"):
+        return ancrage_esquive(nom, planche, planches)
+    if nom_technique(nom) in REPERES_TECHNIQUES:
+        return ancrage_technique(nom, planche)
+    return ancrage(planche)
+
+
 class Joueur(Personnage):
     def __init__(self, centre, images):
         largeur, hauteur = HITBOX_JOUEUR    # px à l'écran, indépendante des images
@@ -160,10 +174,7 @@ class Joueur(Personnage):
         # Celles qu'on utilise sont données par self.planches (propriété, plus bas).
         self.armures = images["joueur"]
         # Décalage de chaque planche de chaque armure, calculé une fois pour toutes.
-        self.ancrages = {armure: {nom: (ancrage_esquive(nom, planche, planches) if nom.startswith("esquive")
-                                        else ancrage_technique(nom, planche)
-                                        if nom.rsplit("_", 1)[0] in REPERES_TECHNIQUES
-                                        else ancrage(planche))
+        self.ancrages = {armure: {nom: ancrage_planche(nom, planche, planches)
                                   for nom, planche in planches.items()}
                          for armure, planches in self.armures.items()}
         self.xp = 0                         # points d'expérience (jusqu'à XP_MAX)
@@ -259,10 +270,7 @@ class Joueur(Personnage):
         """Derrière son bouclier, il ne prend aucun dégât des coups qui
         viennent d'en face du bouclier. Sinon (pas protégé, ou coup venu de
         dans son dos), c'est la règle de tous les personnages
-        (Personnage.recevoir_degats) : super() appelle la version de la
-        classe mère.
-        Certaines attaques passent le bouclier (imparable : le pilier du
-        sceau, qui sort du sol) : getattr lit l'attribut s'il existe, sinon False.
+        (Personnage.recevoir_degats, appelée par super()).
         Un coup arrêté par le bouclier fait le bruit de la parade (choc métallique)."""
         if self.bouclier_arrete(source):
             sons.jouer(SON_PARADE, VOLUME_PARADE)
@@ -294,8 +302,9 @@ class Joueur(Personnage):
 
     def bouclier_arrete(self, source):
         """Vrai si son bouclier arrête un coup venu de `source` : il est
-        protégé (touche E), le coup vient d'en face, et il n'est pas imparable.
-        Sert aux dégâts (recevoir_degats) et à la brûlure (bruler)."""
+        protégé (touche E), le coup vient d'en face, et il n'est pas imparable
+        (le pilier du sceau, qui sort du sol : getattr lit l'attribut s'il
+        existe, sinon False). Sert aux dégâts et à la brûlure (bruler)."""
         return self.protege and not getattr(source, "imparable", False) and self.vient_de_face(source)
 
     def bruler(self, coups, source):
@@ -408,12 +417,9 @@ class Joueur(Personnage):
     @property
     def armure(self):
         """Armure portée selon l'XP : "normale", puis "anthracite" à
-        XP_ARMURE_ANTHRACITE, puis "doree" à XP_ARMURE_DOREE.
-        On teste le seuil le plus haut d'abord : à 250 XP, la 1re condition
-        est vraie et on s'arrête là (sinon il resterait en anthracite).
-        Recalculée à chaque lecture (comme degats) : dès que l'XP atteint un
-        seuil, il change d'armure, sans autre code. L'XP ne baisse jamais :
-        il ne redescend jamais d'armure."""
+        XP_ARMURE_ANTHRACITE, puis "doree" à XP_ARMURE_DOREE (seuil le plus
+        haut testé d'abord). Recalculée à chaque lecture (comme degats) : dès
+        que l'XP atteint un seuil, il change d'armure, sans autre code."""
         if self.xp >= XP_ARMURE_DOREE:
             return "doree"
         if self.xp >= XP_ARMURE_ANTHRACITE:
@@ -441,12 +447,14 @@ class Joueur(Personnage):
         Si l'XP passe les deux seuils d'un coup (normale -> 250 XP), il passe
         directement à l'or, avec une seule explosion (dorée) : la transition
         va vers self.armure, l'armure portée MAINTENANT.
-        Purement visuel : il continue de bouger et de se battre pendant ce temps."""
+        Le son (SON_TRANSFORMATION) part au début de l'explosion, une seule fois.
+        Purement visuel et sonore : il continue de bouger et de se battre pendant ce temps."""
         if self.transition is None:
             if self.armure == self.armure_affichee:
                 return
             self.transition = self.armure
             self.temps_transition = 0.0
+            sons.jouer(SON_TRANSFORMATION, VOLUME_TRANSFORMATION)   # une seule fois, au début
         self.temps_transition += dt
         image = int(self.temps_transition / DUREE_IMAGE_TRANSITION)
         if image >= IMAGE_CHANGEMENT_ARMURE:
@@ -472,6 +480,20 @@ class Joueur(Personnage):
         self.xp = min(XP_MAX, self.xp + points)
         self.defense = DEFENSE_PAR_ARMURE * self.rang_armure
 
+    def test_dragon(self):
+        """Outil de test (touche G) : le mettre dans l'état d'un joueur qui
+        arrive au dragon après avoir combattu. On ne touche PAS à l'armure
+        directement : on lui donne l'XP maximale, et tout ce qui suit l'XP
+        change tout seul (armure dorée + son explosion, sprites, défense,
+        dégâts). Plus 50 couteaux en poche, et une petite et une moyenne
+        potion de vie et de mana dans la réserve (rangées comme si on les
+        ramassait : ranger_potion respecte la limite de la réserve)."""
+        self.gagner_xp(XP_MAX)
+        self.couteaux = 50
+        for sorte in ("vie", "mana"):
+            for taille in ("petite", "moyenne"):
+                self.ranger_potion(sorte, taille)
+
     @property
     def rang_armure(self):
         """Nombre de changements d'armure déjà faits : 0 (normale), 1
@@ -483,12 +505,8 @@ class Joueur(Personnage):
     def degats(self):
         """Statistique de dégâts du joueur : DEGATS_BASE_JOUEUR, + 1 tous les
         XP_PAR_DEGAT points d'XP (// = division entière : 149 // 50 = 2).
-
-        @property transforme la méthode en attribut calculé : on écrit
-        joueur.degats, sans parenthèses, et la valeur est recalculée à
-        chaque lecture. Elle suit donc toujours l'XP, sans qu'on ait à la
-        mettre à jour à chaque gain d'XP.
-        """
+        @property : on écrit joueur.degats, sans parenthèses, et la valeur est
+        recalculée à chaque lecture ; elle suit donc toujours l'XP."""
         return DEGATS_BASE_JOUEUR + self.xp // XP_PAR_DEGAT
 
     # --- Commandes ---
@@ -517,12 +535,12 @@ class Joueur(Personnage):
         self.sens = "gauche" if self.vers_gauche else "droite"
 
     def suivre_fleches_de_cote(self):
-        """Pendant un lancer, les flèches servent à viser : il se tourne du
-        côté visé (vers_gauche), sans bouger."""
+        """Pendant un lancer, les flèches servent à viser : il se met de profil,
+        du côté visé (vers_gauche) s'il y a une flèche, sans bouger."""
         dx = self.lire_clavier().x
         if dx:
             self.vers_gauche = dx < 0
-            self.regarder_de_cote()
+        self.regarder_de_cote()
 
     def attaquer(self):
         """Lance un coup d'épée (A enfoncée, voir lire_attaques).
@@ -637,8 +655,7 @@ class Joueur(Personnage):
           - réserve pleine, et la nouvelle est plus grande que la plus petite
             rangée : on les échange → (True, taille de la petite lâchée) ;
           - sinon                 : (False, None), elle reste au sol.
-        TAILLES_POTIONS.index(taille) donne le rang de la taille (0 petite,
-        1 moyenne, 2 grande) : c'est ce qu'on compare."""
+        On compare les rangs des tailles dans TAILLES_POTIONS (0 petite, 1 moyenne, 2 grande)."""
         reserve = self.reserve[sorte]
         lachee = None
         if len(reserve) >= RESERVE_POTIONS_MAX:
@@ -708,16 +725,16 @@ class Joueur(Personnage):
             return True
         self.en_lancer = True
         self.suivre_fleches_de_cote()
-        self.regarder_de_cote()
         self.premiere_image()
         return True
 
     def commencer_tir_special(self, nom):
         """S gardée : lance le tir spécial `nom` (voir tirs_speciaux.py).
         Comme une technique : son lancer est une AttaqueContact sans coup,
-        jouée par commencer_attaque ; il coûte lancer.cout_pm PM et un couteau
-        (pas assez de PM ou plus de couteau : rien ne part, son « impossible ») ;
-        le couteau est retiré de la poche quand il part (avancer_tir_special).
+        jouée par commencer_attaque ; il coûte lancer.cout_pm PM et tir.nb_lames
+        couteaux (5 pour l'éventail et la couronne, 1 pour les autres ; pas assez
+        de PM ou de couteaux : rien ne part, son « impossible ») ; les couteaux
+        sont retirés de la poche quand le tir part (avancer_tir_special).
         Rien pendant une autre attaque ou derrière le bouclier. Un lancer de
         couteau normal en cours est REMPLACÉ (le couteau n'est pas encore
         parti : il ne part qu'à la fin de son animation).
@@ -726,13 +743,12 @@ class Joueur(Personnage):
         if self.attaque_en_cours or self.protege:
             return False
         tir = TIRS_SPECIAUX_PAR_ARMURE[self.armure_affichee][nom]     # aux couleurs de son armure
-        if self.pm < tir.lancer.cout_pm or self.couteaux == 0:
+        if self.pm < tir.lancer.cout_pm or self.couteaux < tir.nb_lames:
             self.signaler_impossible()
             return True
         self.pm -= tir.lancer.cout_pm
         self.en_lancer = False              # le couteau normal pas encore parti est oublié
         self.suivre_fleches_de_cote()       # il se tourne du côté visé
-        self.regarder_de_cote()
         self.tir_special = tir
         self.tir_parti = False
         self.commencer_attaque(tir.lancer)
@@ -741,11 +757,10 @@ class Joueur(Personnage):
     def avancer_tir_special(self, etage):
         """Appelée à chaque image pendant une attaque (voir mettre_a_jour) :
         quand le lancer d'un tir spécial arrive à son image_depart, ses
-        projectiles partent, une seule fois (un seul couteau retiré, même pour
-        un tir multiple). Direction visée : comme le couteau (flèches enfoncées
-        à ce moment, sinon droit devant) ; un tir multiple répartit ses
-        projectiles autour d'elle (TirSpecial.directions). Quand le lancer est fini
-        (ou n'est plus l'attaque en cours), on oublie le tir."""
+        projectiles partent, une seule fois (tir.nb_lames couteaux retirés),
+        dans la direction visée (direction_visee) ; un tir multiple les répartit
+        autour d'elle (TirSpecial.directions). Quand le lancer est fini (ou
+        n'est plus l'attaque en cours), on oublie le tir."""
         tir = self.tir_special
         if tir is None:
             return
@@ -754,7 +769,7 @@ class Joueur(Personnage):
             return
         if not self.tir_parti and self.image_courante >= tir.image_depart:
             self.tir_parti = True
-            self.couteaux -= 1              # le couteau quitte la poche
+            self.couteaux -= tir.nb_lames   # les couteaux quittent la poche
             # Son du vol : une seule fois pour toute la volée (avec la 1re lame).
             for i, direction_lame in enumerate(tir.directions(self.direction_visee())):
                 self.tirer(direction_lame, etage, attaque=tir.projectile, avec_son=(i == 0))
@@ -832,7 +847,7 @@ class Joueur(Personnage):
         bouger() respecte les murs et les monstres, comme la marche.
         Après la dernière image, l'esquive est finie et la recharge commence
         (RECHARGE_ESQUIVE ; 0 : esquives à volonté)."""
-        nom, direction, distance = self.esquive
+        _, direction, distance = self.esquive
         part = VITESSES_ESQUIVE[self.image_courante] / sum(VITESSES_ESQUIVE)
         vitesse = distance * part / DUREE_IMAGE_ESQUIVE           # px/s pendant cette image
         self.bouger(direction * vitesse * dt, etage, obstacles)
@@ -866,8 +881,7 @@ class Joueur(Personnage):
         traité, False s'il faut réessayer à l'image suivante) ; tout est remis
         à zéro quand la touche est relâchée."""
         touches = pygame.key.get_pressed()
-        # Le premier chiffre enfoncé, ou None. next(..., None) : le premier
-        # élément de la liste, ou None si elle est vide.
+        # Le premier chiffre enfoncé, ou None (next(..., None)).
         chiffre = next((nom for touche, nom in TOUCHES_TECHNIQUES.items() if touches[touche]), None)
         if chiffre:
             self.technique_choisie = chiffre
@@ -896,19 +910,13 @@ class Joueur(Personnage):
         animation commencée va jusqu'au bout : la protection, la marche ou
         l'attaque suivante ne commencent qu'après."""
         self.avancer_transition(dt)        # avant tout : même pendant une attaque
-        # Les flèches sont lues à chaque image, quoi qu'il fasse : sinon un appui
-        # fait pendant une attaque serait pris pour un nouvel appui ensuite.
         self.horloge += dt
-        self.recharge = max(0.0, self.recharge - dt)
-        self.clignotement = max(0.0, self.clignotement - dt)
-        self.attente_cri = max(0.0, self.attente_cri - dt)
-        self.attente_impossible = max(0.0, self.attente_impossible - dt)
+        self.decompter_attentes(dt)
         self.avancer_soins(dt)             # potions : même pendant une attaque ou une esquive
         self.avancer_brulure(dt)           # brûlure : quoi qu'il fasse, même pétrifié
-        # Un double appui est gardé en mémoire (MEMOIRE_DOUBLE_APPUI s) : fait
-        # pendant une esquive, il lance la suivante dès la fin de celle-ci
-        # (on peut enchaîner les esquives) ; trop vieux, il est oublié.
-        double_appui = self.lire_double_appui()
+        # Les flèches sont lues à chaque image, quoi qu'il fasse : sinon un appui
+        # fait pendant une attaque serait pris pour un nouvel appui ensuite.
+        self.retenir_double_appui()
         en_combat = any(monstre.en_chasse for monstre in etage.monstres)
         # Course : on note combien de temps il marchait déjà, puis on remet le
         # compteur à 0. Seule la marche (tout en bas) le remet à sa valeur + dt :
@@ -917,23 +925,8 @@ class Joueur(Personnage):
         temps_marche, self.temps_marche = self.temps_marche, 0.0
         # Même principe pour les pas : seule la marche remet marchait à True.
         marchait, self.marchait = self.marchait, False
-        if double_appui:
-            self.appui_en_attente = (double_appui, self.horloge)
-        elif self.appui_en_attente and self.horloge - self.appui_en_attente[1] > MEMOIRE_DOUBLE_APPUI:
-            self.appui_en_attente = None
-        # Pétrifié (regard du basilic) : il ne fait plus rien, pas même se
-        # protéger ; il reste dans la pose où il a été figé.
         if self.petrifie > 0:
-            self.petrifie = max(0.0, self.petrifie - dt)
-            # Une touche d'action enfoncée (attaque, technique, couteau, bouclier,
-            # flèches) : on lui signale qu'il ne peut pas (son « impossible »).
-            touches = pygame.key.get_pressed()
-            if any(touches[t] for t in TOUCHES_BLOQUEES_PETRIFIE):
-                self.signaler_impossible()
-            # A ou S gardée pendant la pétrification : rien ne partira à la fin,
-            # il faudra relâcher la touche et appuyer de nouveau.
-            for appui in self.appuis.values():
-                appui["court"] = appui["long"] = True
+            self.rester_petrifie(dt)
             return
         # Pendant une esquive, il ne fait rien d'autre (ni attaque, ni bouclier).
         if self.esquive:
@@ -975,6 +968,37 @@ class Joueur(Personnage):
         # L'animation de marche accélère aussi : sinon ses pieds glisseraient sur le sol.
         self.animer_marche(dt * facteur, en_mouvement, marchait)
 
+    def decompter_attentes(self, dt):
+        """Ses comptes à rebours descendent jusqu'à 0 : recharge de l'esquive,
+        clignotement rouge, attente avant de crier ou de rejouer « impossible »."""
+        self.recharge = max(0.0, self.recharge - dt)
+        self.clignotement = max(0.0, self.clignotement - dt)
+        self.attente_cri = max(0.0, self.attente_cri - dt)
+        self.attente_impossible = max(0.0, self.attente_impossible - dt)
+
+    def retenir_double_appui(self):
+        """Un double appui est gardé en mémoire (MEMOIRE_DOUBLE_APPUI s) : fait
+        pendant une esquive, il lance la suivante dès la fin de celle-ci (on
+        peut enchaîner les esquives) ; trop vieux, il est oublié."""
+        double_appui = self.lire_double_appui()
+        if double_appui:
+            self.appui_en_attente = (double_appui, self.horloge)
+        elif self.appui_en_attente and self.horloge - self.appui_en_attente[1] > MEMOIRE_DOUBLE_APPUI:
+            self.appui_en_attente = None
+
+    def rester_petrifie(self, dt):
+        """Pétrifié (regard du basilic) : il ne fait plus rien, pas même se
+        protéger ; il reste dans la pose où il a été figé. Une touche d'action
+        enfoncée (épée, couteau, bouclier, flèches) joue le son « impossible ».
+        A ou S gardée pendant la pétrification : rien ne partira à la fin, il
+        faudra relâcher la touche et appuyer de nouveau."""
+        self.petrifie = max(0.0, self.petrifie - dt)
+        touches = pygame.key.get_pressed()
+        if any(touches[t] for t in TOUCHES_BLOQUEES_PETRIFIE):
+            self.signaler_impossible()
+        for appui in self.appuis.values():
+            appui["court"] = appui["long"] = True
+
     def choisir_sens(self, direction):
         """Il regarde là où il va.
         - S'il va à droite ou à gauche (diagonales comprises), il est de
@@ -992,9 +1016,8 @@ class Joueur(Personnage):
             self.sens = "dos"
 
     def animer_marche(self, dt, en_mouvement, marchait):
-        """Fait défiler les images de marche quand il bouge ; à l'arrêt, il
-        reste sur la première. % (modulo) : après la dernière image, on
-        revient à la première (voir Entite.image_suivante).
+        """Fait défiler les images de marche (en boucle) quand il bouge ; à
+        l'arrêt, il reste sur la première.
         Chaque image a sa propre durée (DUREES_IMAGES_MARCHE) : de face et de
         dos, certaines durent plus longtemps pour que les pas soient réguliers.
         Le modulo est fait AVANT de lire la durée : les planches n'ont pas

@@ -144,7 +144,8 @@ class Etage:
 
     # --- Attaques gérées par l'étage ---
 
-    def atk_en_un_point(self, sprite, degats, moment, hitbox, repetitions=1, source=None):
+    def atk_en_un_point(self, sprite, degats, moment, hitbox, repetitions=1, source=None,
+                        son=None, volume=1.0, quand_touche=None):
         """Attaque en forme de colonne, sous les pieds du joueur.
 
         sprite      : animation à faire apparaître sous lui (SpriteAuSol, voir zone.py) ;
@@ -156,7 +157,9 @@ class Etage:
                       Elles sont lancées à INTERVALLE_COLONNES s (0,7) d'intervalle,
                       le même pour tous les monstres ; chacune se pose là où se
                       trouve alors le joueur (les animations se chevauchent) ;
-        source      : le monstre qui attaque (facultatif).
+        source      : le monstre qui attaque (facultatif) ;
+        son, volume : bruitage joué à l'apparition de CHAQUE colonne (None : muette) ;
+        quand_touche : fonction appelée si elle touche (brûlure du dragon ; None : rien).
 
         Le monstre appelle cette méthode avec ses propres réglages et délègue
         le reste : la Colonne est rangée avec les projectiles, Jeu la fait
@@ -167,7 +170,8 @@ class Etage:
         # attend k × INTERVALLE_COLONNES secondes avant d'apparaître (k = 0, 1, 2…).
         for k in range(repetitions):
             self.projectiles.append(Colonne(self, source, sprite, degats, moment, hitbox,
-                                            delai=k * INTERVALLE_COLONNES))
+                                            delai=k * INTERVALLE_COLONNES, son=son, volume=volume,
+                                            quand_touche=quand_touche))
         # Durée de toute l'attaque, renvoyée au monstre (il reste bloqué jusque-là) :
         # la dernière colonne part (repetitions - 1) × l'intervalle après la
         # première, puis joue toute son animation.
@@ -176,9 +180,7 @@ class Etage:
     def monstres_proches(self, position, rayon, exclus=()):
         """Les monstres dont le centre de la hitbox est à moins de `rayon` px
         de `position`, du plus proche au plus éloigné. exclus : monstres à
-        ne pas compter (ceux que le ricochet a déjà touchés).
-        sorted(..., key=...) trie la liste selon la valeur que renvoie la
-        fonction key pour chaque élément : ici, la distance."""
+        ne pas compter (ceux que le ricochet a déjà touchés)."""
         x, y = position
 
         def distance(monstre):
@@ -421,9 +423,7 @@ class Etage:
 
     def dragon_vaincu(self):
         """Vrai quand le dragon est mort ET que son explosion est finie (sa
-        dépouille n'est plus là). any() vaut True si au moins un élément est
-        vrai : ici, s'il reste un Dragon parmi les monstres. isinstance()
-        demande « ce monstre est-il un Dragon ? »."""
+        dépouille n'est plus là)."""
         return (not any(isinstance(monstre, Dragon) for monstre in self.monstres)
                 and not any(d.espece is Dragon for d in self.depouilles))
 

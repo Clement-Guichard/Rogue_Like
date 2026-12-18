@@ -211,6 +211,9 @@ class AttaqueZone:
     repetitions: int = 1            # nombre de colonnes à la suite (lancées à INTERVALLE_COLONNES s
                                     # d'intervalle, réglé dans l'étage : voir Etage.atk_en_un_point)
     lancer: AttaqueContact | None = None   # animation jouée par le monstre en la lançant (sans coup)
+    son: str | None = None          # bruitage joué quand CHAQUE colonne apparaît (voir Colonne.apparaitre) ; None = muette
+    volume: float = 1.0             # son volume : la colonne est sous le joueur, pas de baisse avec la distance
+    quand_touche: Callable | None = None   # fonction (colonne, cible, étage) appelée si elle touche (comme un projectile)
 
 
 @dataclass(frozen=True)

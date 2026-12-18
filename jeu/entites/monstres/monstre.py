@@ -86,10 +86,8 @@ def assembler_attaques(contacts, tirs):
     son attaque à distance s'il en a une.
       assembler_attaques(contacts, {})  -> contact seulement
       assembler_attaques({}, tirs)      -> distance seulement (basilic, fantôme)
-    contacts | tirs : l'union des clés des deux dictionnaires (tous les
-    types qui ont au moins une attaque). (x,) est un tuple d'un seul
-    élément (c'est la virgule qui fait le tuple) ; + met deux tuples bout
-    à bout ; sorted range les types dans l'ordre.
+    contacts.keys() | tirs.keys() : l'union des clés (tous les types qui ont
+    au moins une attaque) ; (x,) est un tuple d'un seul élément.
 
     Pourquoi une fonction ? Dans le corps d'une classe, une compréhension
     ne voit pas les autres attributs de la classe (TIRS…) : Python l'exécute
@@ -103,7 +101,7 @@ def par_type(valeur, t):
     """Un réglage de fiche peut être commun à tous les types (un nombre :
     PORTEE_TIR_SLIME = 200) ou propre à chacun (un dictionnaire {type:
     valeur} : TAILLES_TIR_SLIME = {3: 1, 4: 2}). Renvoie la valeur du type t
-    dans les deux cas. isinstance(valeur, dict) : « est-ce un dictionnaire ? »."""
+    dans les deux cas."""
     return valeur[t] if isinstance(valeur, dict) else valeur
 
 
@@ -115,10 +113,8 @@ def tirs_par_type(nom, types, nombre_sprites=1, **reglages):
       - les autres réglages (portee, taille, vitesse, espacement,
         immobilisation, poids…) sont passés tels quels à AttaqueDistance,
         après avoir pris la valeur du type (voir par_type).
-    **reglages rassemble tous les arguments nommés restants dans un
-    dictionnaire ; **valeurs les redonne à AttaqueDistance comme arguments
-    nommés. On écrit ainsi une seule fois ce que les six fiches répétaient.
-    Exemple : tirs_par_type("slime", (3, 4), portee=200, taille={3: 1, 4: 2})
+    **reglages rassemble les arguments nommés restants dans un dictionnaire ;
+    **valeurs les redonne à AttaqueDistance. Exemple : tirs_par_type("slime", (3, 4), portee=200, taille={3: 1, 4: 2})
     -> {3: AttaqueDistance(("slime3",), portee=200, taille=1),
         4: AttaqueDistance(("slime4",), portee=200, taille=2)}"""
     tirs = {}
@@ -177,6 +173,8 @@ class Monstre(Personnage):
     # Son quand il est touché par le joueur (voir recevoir_degats), ou None.
     SON_TOUCHE = None
     VOLUME_TOUCHE = 1.0
+    SON_MORT = None     # son joué quand il meurt (au début de sa dépouille) ; None = pas de son
+    VOLUME_MORT = 1.0
     # Ces quatre sons peuvent être communs à l'espèce (une valeur) ou propres à
     # chaque type (un dictionnaire {type: valeur}, comme les slimes) : voir __init__.
 
@@ -202,13 +200,11 @@ class Monstre(Personnage):
         # image est mise dans un tuple d'un élément), pour que animer n'ait qu'un cas.
         images_son = espece.IMAGE_SON_MARCHE
         self.images_son_marche = images_son if isinstance(images_son, tuple) else (images_son,)
-        # On « déballe » le tuple de statistiques en quatre variables.
         # Dégâts propres (ajoutés à ceux de chaque attaque) et rythme (s entre
         # deux attaques) : voir config.py.
         pv, defense, self.degats, vitesse, self.rythme = self.STATS[puissance]
         self.echelle = self.ECHELLES[puissance]
-        # La hitbox grandit avec l'échelle. round() arrondit à l'entier le
-        # plus proche : une hitbox se mesure en pixels entiers.
+        # La hitbox grandit avec l'échelle (en pixels entiers).
         largeur = round(self.HITBOX[0] * self.echelle)
         hauteur = round(self.HITBOX[1] * self.echelle)
         super().__init__(centre, largeur, hauteur, vitesse, pv, defense)
@@ -228,16 +224,23 @@ class Monstre(Personnage):
         self.premiere_image()           # image_courante et temps_image (voir Entite)
 
         # Dans le pack, il reste quelques lignes vides sous le dessin (plus ou
-        # moins selon la créature). get_bounding_rect() donne le plus petit
-        # rectangle contenant les pixels visibles (opacité ≥ 128) : on en
-        # déduit de combien descendre l'image pour poser les pieds sur la hitbox.
+        # moins selon la créature) : le rectangle des pixels visibles dit de
+        # combien descendre l'image pour poser les pieds sur la hitbox.
         dessin = self.images[0].get_bounding_rect(min_alpha=128)
         self.decalage_pieds = self.images[0].get_height() - dessin.bottom
-        # Le tir part du milieu du corps : moitié de la hauteur du dessin.
-        self.hauteur_tir = dessin.height // 2
+        # Le tir part du milieu du corps. Le projectile part du centre de la
+        # hitbox, dont le bas est aux pieds : on monte donc de la moitié du
+        # dessin, moins la moitié de la hitbox (la hitbox du dragon couvre tout
+        # son corps : sans ce « moins », il tirait du haut de sa tête).
+        self.hauteur_tir = round(dessin.height / 2 - self.hitbox.height / 2)
         # Hauteur du dessin au-dessus de ses pieds : sa barre de vie se pose au-dessus.
         self.hauteur_dessin = dessin.height
         self.demi_corps = (dessin.width / 2, dessin.height / 2)
+        self.preparer_attaques(images, puissance)
+
+    def preparer_attaques(self, images, puissance):
+        """Range les attaques de son type et prépare leurs images, une fois
+        pour toutes (appelée par __init__)."""
         # Ses attaques, en deux tirages (document « Attaques des monstres » : les
         # pourcentages sont donnés « des contacts » et « des tirs ») :
         #  - au contact : ses AttaqueContact ;
@@ -252,8 +255,9 @@ class Monstre(Personnage):
         for attaque in self.attaques_distance:
             self.equiper_tir(attaque, images)   # prépare les images du projectile
             # Le tir de remplacement à la verticale aussi (la boule de feu du
-            # dragon : elle n'est pas toujours dans sa liste d'attaques).
-            if attaque.en_verticale:
+            # dragon en phase 1). En phase 2, le remplaçant est sa colonne (une
+            # AttaqueZone, déjà dans sa liste) : rien à préparer ici.
+            if isinstance(attaque.en_verticale, AttaqueDistance):
                 self.equiper_tir(attaque.en_verticale, images)
         # Colonnes (AttaqueZone) : leur sprite, planche agrandie comme les projectiles
         # (ECHELLE_PROJECTILES), quelle que soit la taille du monstre.
@@ -281,16 +285,12 @@ class Monstre(Personnage):
         self.prochaine_loin = self.choisir_loin()
 
     def recevoir_degats(self, degats, source=None):
-        """Comme pour tout Personnage (super() appelle la version de
-        Personnage), puis le monstre est cloué sur place IMMOBILISATION_TOUCHE
-        secondes : il ne se déplace plus mais continue de s'animer (et peut
-        toujours attaquer). max() : si une immobilisation plus longue est
-        déjà en cours (après le laser du gros fantôme), on la garde.
-        Au début de cette immobilisation, il clignote en rouge pendant
-        DUREE_CLIGNOTEMENT secondes (voir dessiner). Le clignotement a son
-        propre compte à rebours : il est plus court que l'immobilisation, et
-        une immobilisation qui ne vient pas d'un coup (après un tir) ne doit
-        pas le faire clignoter."""
+        """Comme pour tout Personnage, puis le monstre est cloué sur place
+        IMMOBILISATION_TOUCHE secondes : il ne se déplace plus mais continue de
+        s'animer (et peut toujours attaquer). max() : une immobilisation plus
+        longue déjà en cours (après le laser du gros fantôme) est gardée.
+        Il clignote en rouge DUREE_CLIGNOTEMENT secondes : un compte à rebours
+        à part, car une immobilisation après un tir ne doit pas le faire clignoter."""
         super().recevoir_degats(degats, source)
         self.immobile = max(self.immobile, IMMOBILISATION_TOUCHE)
         self.clignotement = DUREE_CLIGNOTEMENT
@@ -302,7 +302,8 @@ class Monstre(Personnage):
         à son échelle, retournée s'il regardait à gauche, posée là où il est.
         Si le fichier de mort manque, la liste d'images est vide : la
         dépouille est finie tout de suite (le monstre disparaît comme avant).
-        Mort pendant la charge d'un tir (laser chargé) : le son de la charge est coupé."""
+        Mort pendant la charge d'un tir (laser chargé) : le son de la charge est coupé.
+        Son de mort de son espèce (SON_MORT), s'il en a un."""
         if self.tir_charge:
             sons.arreter(*self.son_attaque, FONDU_SON_CHARGE)
         planche = images["morts"].get(f"{self.NOM}{self.puissance}", [])
@@ -310,6 +311,8 @@ class Monstre(Personnage):
         if self.vers_gauche:
             animation = miroir(animation)
         durees = self.DUREES_MORT or [DUREE_IMAGE_MORT] * len(animation)
+        if self.SON_MORT:
+            sons.jouer(self.SON_MORT, self.volume_son(self.VOLUME_MORT))
         return Depouille(self.hitbox, animation, durees, self.decalage_pieds, type(self))
 
     def agrandir(self, planche):
@@ -370,9 +373,7 @@ class Monstre(Personnage):
         axes ; une colonne, dès qu'il est visible. Choisie au dernier moment
         parmi celles qui sont possibles, la colonne sortirait presque à chaque
         fois. Tirée à l'avance, chacune sort selon son poids."""
-        if not self.attaques_loin:
-            return None
-        return random.choices(self.attaques_loin, weights=[a.poids for a in self.attaques_loin])[0]
+        return tirer_au_sort(self.attaques_loin)
 
     def lancer_loin(self, attaque, joueur, etage):
         """Lance l'attaque de loin `attaque` si c'est possible maintenant ;
@@ -388,6 +389,12 @@ class Monstre(Personnage):
             direction = self.direction_de_tir(joueur, etage, attaque)
             if direction is None:
                 return False
+            # Vers le haut ou le bas, une attaque peut avoir une remplaçante qui
+            # n'est pas un projectile (la grande traînée du dragon -> ses colonnes) :
+            # on lance alors celle-ci, avec ses propres règles (colonne ci-dessous).
+            if (isinstance(attaque.en_verticale, AttaqueZone)
+                    and abs(direction.x) < 0.1):
+                return self.lancer_loin(attaque.en_verticale, joueur, etage)
             if attaque.lancer:
                 self.commencer_contact(attaque.lancer, joueur)
                 self.tir_charge = (attaque, direction)
@@ -436,7 +443,7 @@ class Monstre(Personnage):
         remplaçante (en_verticale : la traînée du dragon, sans dessin vertical),
         c'est la remplaçante qui part. Certaines attaques le clouent ensuite sur
         place un moment (le gros fantôme, pour ne pas avancer dans son laser)."""
-        if attaque.en_verticale and abs(direction.x) < 0.1:
+        if isinstance(attaque.en_verticale, AttaqueDistance) and abs(direction.x) < 0.1:
             attaque = attaque.en_verticale
         self.tirer(direction, etage, attaque)
         self.immobile = attaque.immobilisation
@@ -458,7 +465,9 @@ class Monstre(Personnage):
         puis son rythme habituel."""
         degats = attaque.degats + self.degats      # ceux de l'attaque + ses dégâts propres
         duree = etage.atk_en_un_point(self.sprites_zone[attaque], degats, attaque.moment,
-                                      attaque.rayons, attaque.repetitions, source=self)
+                                      attaque.rayons, attaque.repetitions, source=self,
+                                      son=attaque.son, volume=attaque.volume,
+                                      quand_touche=attaque.quand_touche)
         if attaque.lancer and etage.joueur:
             self.commencer_contact(attaque.lancer, etage.joueur)
         self.bloquer(duree)
@@ -468,10 +477,9 @@ class Monstre(Personnage):
         """Dernière visée, pendant l'animation de lancement : il se tourne vers
         le joueur et prend la direction de tir qui le touche (direction_de_tir).
         Si aucune ne le touche (hors des axes, trop près, derrière un mur),
-        il prend quand même, parmi les 8 directions, la plus proche de celle
-        du joueur : le tir partira, et pourra le manquer.
-        max(..., key=vers.dot) : la direction dont le produit scalaire avec
-        le vecteur monstre -> joueur est le plus grand, donc la mieux alignée."""
+        il prend quand même, parmi les 8 directions, la mieux alignée avec
+        celle du joueur (le plus grand produit scalaire) : le tir partira, et
+        pourra le manquer."""
         attaque, direction = self.tir_charge
         self.vers_gauche = joueur.hitbox.centerx < self.hitbox.centerx
         nouvelle = self.direction_de_tir(joueur, etage, attaque)
@@ -493,17 +501,14 @@ class Monstre(Personnage):
         avant celle des flammes (60 px) : il ferait presque toujours l'onde.
         Choisie avant, chaque attaque sort selon son poids, et il s'arrête
         à la bonne distance pour elle. Une seule attaque : pas de tirage."""
-        if len(self.attaques_contact) <= 1:
-            return self.attaques_contact[0] if self.attaques_contact else None
-        poids = [attaque.poids for attaque in self.attaques_contact]
-        return random.choices(self.attaques_contact, weights=poids)[0]
+        if len(self.attaques_contact) == 1:
+            return self.attaques_contact[0]
+        return tirer_au_sort(self.attaques_contact)
 
     @property
     def portee_contact(self):
         """Portée de sa prochaine attaque de contact : il s'arrête là pour
-        la lancer (voir ia_contact). @property : on l'utilise comme un
-        attribut (self.portee_contact), mais sa valeur est recalculée à
-        chaque lecture. 0 s'il n'a pas d'attaque de contact."""
+        la lancer (voir ia_contact). 0 s'il n'a pas d'attaque de contact."""
         return self.prochain_contact.distance_lancement if self.prochain_contact else 0
 
     def commencer_contact(self, attaque, joueur):
@@ -627,18 +632,7 @@ class Monstre(Personnage):
             return
         self.mesurer_distance(joueur)
         case = self.case_sur_carte(carte)
-        distance = carte.get(case)      # en pas ; None = trop loin
-
-        # Détection avec deux seuils différents (on appelle ça une
-        # « hystérésis ») : il commence la poursuite à son AGRO et ne
-        # l'abandonne qu'au-delà de AGRO + MARGE_ABANDON. Avec un seul seuil,
-        # un joueur pile à la limite le ferait hésiter sans arrêt.
-        if distance is None:
-            self.en_chasse = False
-        elif distance * TAILLE_CASE <= self.AGRO:
-            self.en_chasse = True
-        elif distance * TAILLE_CASE > self.AGRO + MARGE_ABANDON:
-            self.en_chasse = False
+        self.detecter(carte.get(case))
 
         # Les comptes à rebours descendent jusqu'à 0 : recharge des attaques,
         # et temps sur place après certains tirs (il peut toujours frapper
@@ -690,6 +684,19 @@ class Monstre(Personnage):
         self.animer(dt, en_mouvement=self.en_chasse or self.immobile > 0)
         self.attaquer(joueur, etage)
 
+    def detecter(self, distance):
+        """Commence ou abandonne la poursuite selon `distance` (en pas sur la
+        carte ; None = trop loin). Deux seuils différents (une « hystérésis ») :
+        il commence la poursuite à son AGRO et ne l'abandonne qu'au-delà de
+        AGRO + MARGE_ABANDON. Avec un seul seuil, un joueur pile à la limite
+        le ferait hésiter sans arrêt."""
+        if distance is None:
+            self.en_chasse = False
+        elif distance * TAILLE_CASE <= self.AGRO:
+            self.en_chasse = True
+        elif distance * TAILLE_CASE > self.AGRO + MARGE_ABANDON:
+            self.en_chasse = False
+
     # --- Les deux IA de déplacement ---
 
     def ia_contact(self, carte, joueur, case, etage):
@@ -733,6 +740,13 @@ class Monstre(Personnage):
         que le chemin en ligne droite jusqu'à lui est libre."""
         return case_du_point(*point) in libres and ligne_libre(self.hitbox.center, point, libres)
 
+    def sans_mur(self, zone, etage):
+        """Vrai si le rectangle `zone` ne touche aucun mur (ni la lave, pour
+        ceux qui marchent). peut_aller ne regarde que la case d'un point :
+        pour un gros monstre, le centre peut être libre et le corps dans la
+        roche."""
+        return not any(zone.colliderect(m) for m in etage.murs_autour(zone, lave=not self.VOLE))
+
     def point_de_face(self, joueur, etage):
         """Point où se placer pour frapper le joueur de face : même hauteur
         que lui, à côté, juste assez près pour être à portée (les deux
@@ -745,7 +759,9 @@ class Monstre(Personnage):
         libres = self.cases_libres(etage)
         for sens in (cote, -cote):
             point = pygame.Vector2(joueur.hitbox.centerx + sens * ecart, joueur.hitbox.centery)
-            if self.peut_aller(point, libres):
+            zone = self.hitbox.copy()
+            zone.center = point             # sa hitbox, posée sur ce point
+            if self.peut_aller(point, libres) and self.sans_mur(zone, etage):
                 return point
         return None
 
@@ -772,11 +788,9 @@ class Monstre(Personnage):
         centre = pygame.Vector2(self.hitbox.center)
         centre_joueur = pygame.Vector2(joueur.hitbox.center)
         vers_moi = centre - centre_joueur       # du joueur vers le monstre
-        # sorted(..., key=…, reverse=True) : du plus grand produit scalaire
-        # (axe le mieux aligné avec lui) au plus petit.
+        # Du plus grand produit scalaire (axe le mieux aligné avec lui) au plus petit.
         axes = sorted(DIRECTIONS_TIR, key=vers_moi.dot, reverse=True)
-        # (200, 160, 120, 80) : le tuple de la distance idéale, suivi des
-        # distances de repli (l'étoile * « déballe » le tuple de repli).
+        # La distance idéale, puis les distances de repli (* « déballe » le tuple).
         for distance in (DISTANCE_TIR_MONSTRES, *DISTANCES_TIR_REPLI):
             for axe in axes:
                 point = centre_joueur + axe * distance
@@ -874,8 +888,7 @@ class Monstre(Personnage):
         if not en_mouvement:
             self.premiere_image()
         elif self.image_suivante(dt, DUREE_IMAGE_ANIMATION):
-            # % (modulo) : après la dernière image, on revient à la première.
-            self.image_courante %= len(self.images)
+            self.image_courante %= len(self.images)     # en boucle
             # Bruit de déplacement : seulement au moment où l'on ARRIVE sur
             # l'image choisie (le coup d'aile), pas à chaque image du jeu.
             if self.SON_MARCHE and self.image_courante in self.images_son_marche:
@@ -926,12 +939,9 @@ class Monstre(Personnage):
 
     def dessiner_barre_vie(self, surface):
         """Barre rouge au-dessus du dessin : elle perd 1 px tous les
-        `pourcent` % de PV perdus (BARRE_VIE). Calcul en nombres entiers :
-        PV perdus × 100 / PV max = % perdus ; // pourcent = px perdus
-        (// est la division entière : 14 // 5 = 2). Le bord gauche reste fixe,
-        la barre raccourcit par la droite.
-        Les pieds sont sur le bas de la hitbox (voir decalage_pieds) : le haut
-        du dessin est donc hauteur_dessin px plus haut."""
+        `pourcent` % de PV perdus (BARRE_VIE), calcul en nombres entiers. Le
+        bord gauche reste fixe, la barre raccourcit par la droite. Le haut du
+        dessin est hauteur_dessin px au-dessus du bas de la hitbox (les pieds)."""
         longueur, epaisseur, pourcent = self.BARRE_VIE
         perdus = (self.pv_max - self.pv) * 100 // (self.pv_max * pourcent)
         reste = max(0, longueur - perdus)
@@ -957,16 +967,22 @@ class Monstre(Personnage):
         return phase_coloree(self.lueur_renfort, DUREE_LUEUR_RENFORT, PERIODE_LUEUR_RENFORT)
 
 
+def tirer_au_sort(attaques):
+    """Une des `attaques`, tirée au hasard selon leurs poids ; None s'il n'y en a pas."""
+    if not attaques:
+        return None
+    return random.choices(attaques, weights=[a.poids for a in attaques])[0]
+
+
 def ligne_libre(depart, arrivee, libres, pas=TAILLE_CASE / 3):
     """Vrai si tous les points du segment depart → arrivee tombent sur une
     case de `libres` (les cases praticables). On ne teste pas le point de
     départ : en glissant le long d'un mur, le monstre est parfois sur une
-    case non praticable, et il doit quand même pouvoir s'en aller. On avance de `pas` pixels à
-    la fois (un tiers de case : on ne peut pas sauter une case entière)."""
+    case non praticable, et il doit quand même pouvoir s'en aller. On avance
+    de `pas` pixels à la fois (un tiers de case : on ne saute aucune case)."""
     depart, arrivee = pygame.Vector2(depart), pygame.Vector2(arrivee)
     nombre = max(1, int(depart.distance_to(arrivee) // pas))
-    # lerp (« interpolation linéaire ») : depart.lerp(arrivee, 0.5) est le
-    # milieu du segment, 0 le départ, 1 l'arrivée.
+    # lerp : depart.lerp(arrivee, 0.5) est le milieu du segment.
     return all(case_du_point(*depart.lerp(arrivee, i / nombre)) in libres
                for i in range(1, nombre + 1))
 

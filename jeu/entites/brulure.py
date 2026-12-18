@@ -1,4 +1,4 @@
-"""La brûlure : l'effet des attaques du slime de feu (type 4).
+"""La brûlure : l'effet des attaques du slime de feu (type 4) et du dragon en phase 2.
 
 Une cible brûlée perd DEGATS_BRULURE PV toutes les INTERVALLE_BRULURE s,
 COUPS_BRULURE fois (1 PV par seconde pendant 7 s). La règle elle-même
@@ -41,8 +41,7 @@ def bruler_au_tir(projectile, cible, etage):
     """Champ `quand_touche` de son tir : appelée quand le projectile touche,
     avec (projectile, cible, étage). La source est le projectile lui-même,
     comme pour ses dégâts : le bouclier regarde d'où vient le projectile."""
-    if hasattr(cible, "bruler"):
-        cible.bruler(COUPS_BRULURE, projectile)
+    bruler(projectile, cible)
 
 
 # --- Dessin des flammes ---

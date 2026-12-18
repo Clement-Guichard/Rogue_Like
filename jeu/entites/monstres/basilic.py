@@ -59,8 +59,7 @@ class Basilic(Monstre):
                          son_impact=SON_IMPACT_CRACHAT_BASILIC, volume_impact=VOLUME_CRACHAT_BASILIC)
 
     # Son tir seulement (aucune attaque de contact : le dictionnaire vide {}).
-    # Il garde l'IA « à distance ». (Le sceau du basilic 3 a été retiré le
-    # 28/11 : il est réservé aux mages, classe 3.)
+    # Il garde l'IA « à distance ».
     ATTAQUES = assembler_attaques({}, TIRS)
 
     # Regard pétrifiant, basilic 3 seulement : 33 % de ses attaques de loin

@@ -1,0 +1,12 @@
+Nettoyage des dossiers, et confort de jeu==>Nettoyage des dossiers, et confort de jeu
+Avencée des bruitages, et confort de jeu==>Avancée des bruitages, et confort de jeu
+fin des ataques spéciales du joueur==>Fin des attaques spéciales du joueur
+Mort du joueur, ataques spéciales, et taille des étages==>Mort du joueur, attaques spéciales, et taille des étages
+Monstres et joueur : fin des animations==>Monstres et joueur : fin des animations
+Amélioation de animations==>Amélioration des animations
+IA des monstres (contact / distance), et animations de mort==>IA des monstres (contact / distance), et animations de mort
+Etape 4 : attaques a distance==>Ajout des attaques à distance
+Etape 3 (monstres et poursuite) et debut etape 4 (epee, protection, degats, loot)==>Epée, Bouclier, dégâts, loot et monstres
+Textures, etape 2 (5 etages) et generation par massifs==>Amélioration de la génération des étages
+Etape 1 : etage en caverne, joueur et collisions==>Etages aléatoires, joueur et collisions
+first commit==>Premier commit
