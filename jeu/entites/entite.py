@@ -66,6 +66,9 @@ class Entite:
     # Vrai pour ce qui vole (le dragon) : la lave ne l'arrête pas (voir bouger).
     # Attribut de CLASSE : une espèce qui vole met VOLE = True dans sa classe.
     VOLE = False
+    # Vrai pour le joueur : il peut marcher dans la lave, mais s'y brûle
+    # (Joueur.avancer_lave). Les monstres, eux, ne s'y aventurent pas.
+    MARCHE_DANS_LAVE = False
 
     def __init__(self, centre, largeur, hauteur, vitesse=0):
         # FRect = rectangle à coordonnées décimales (spécifique à pygame-ce).
@@ -170,13 +173,14 @@ class Personnage(Entite):
         self.coup_en_cours = None
         self.touches = set()
         self.premiere_image()
-        # (canal, nom) gardés pour pouvoir le couper (charge du fantôme 3 interrompue par sa mort).
-        self.son_attaque = (sons.jouer(attaque.son, self.volume_son(attaque.volume)), attaque.son)
+        # (canal, son) gardés pour pouvoir le couper (charge du fantôme 3 interrompue par sa mort).
+        self.son_attaque = (sons.jouer(attaque.son, self.poids_son()), attaque.son)
 
-    def volume_son(self, volume):
-        """Volume auquel jouer un de SES sons réglé à `volume`. Le joueur : tel
-        quel. Un monstre redéfinit cette méthode : plus il est loin, plus c'est faible."""
-        return volume
+    def poids_son(self):
+        """Nombre par lequel multiplier le volume de SES sons (réglé dans
+        config.py). Le joueur : 1, tel quel. Un monstre redéfinit cette
+        méthode : plus il est loin, plus c'est faible."""
+        return 1.0
 
     def nombre_images(self, attaque):
         """Nombre d'images de l'animation de `attaque`. Le joueur et les monstres
@@ -276,7 +280,7 @@ class Personnage(Entite):
                                 self.demi_corps, self.tirs[attaque].get("impact", ()))
         etage.projectiles.append(projectile)
         if avec_son:
-            canal = sons.jouer(attaque.son, self.volume_son(attaque.volume))   # son du départ (s'il y en a un)
+            canal = sons.jouer(attaque.son, self.poids_son())   # son du départ (s'il y en a un)
             if attaque.couper_son:
                 # Le projectile garde le canal : il coupera ce son en s'arrêtant.
                 projectile.son_vol = (canal, attaque.son)
@@ -308,13 +312,15 @@ class Personnage(Entite):
         monstres apparus collés, par exemple) : sinon, la correction les
         téléporterait d'un côté à l'autre. separer_monstres les écarte.
 
-        La lave bloque ceux qui marchent, pas ceux qui volent (VOLE) :
-        murs_autour(..., lave=False) ne renvoie alors que la roche.
+        La lave bloque ceux qui marchent, pas ceux qui volent (VOLE) ni le
+        joueur (MARCHE_DANS_LAVE, il s'y brûle) : murs_autour(..., lave=False)
+        ne renvoie alors que la roche.
         """
         obstacles = [o for o in obstacles if not self.hitbox.colliderect(o)]
+        lave = not (self.VOLE or self.MARCHE_DANS_LAVE)
 
         self.hitbox.x += deplacement.x
-        for bloc in etage.murs_autour(self.hitbox, lave=not self.VOLE) + obstacles:
+        for bloc in etage.murs_autour(self.hitbox, lave=lave) + obstacles:
             if self.hitbox.colliderect(bloc):
                 if deplacement.x > 0:
                     self.hitbox.right = bloc.left   # on allait à droite
@@ -322,7 +328,7 @@ class Personnage(Entite):
                     self.hitbox.left = bloc.right   # on allait à gauche
 
         self.hitbox.y += deplacement.y
-        for bloc in etage.murs_autour(self.hitbox, lave=not self.VOLE) + obstacles:
+        for bloc in etage.murs_autour(self.hitbox, lave=lave) + obstacles:
             if self.hitbox.colliderect(bloc):
                 if deplacement.y > 0:
                     self.hitbox.bottom = bloc.top   # on descendait

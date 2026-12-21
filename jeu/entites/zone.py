@@ -48,14 +48,14 @@ class Colonne(Entite):
     imparable = True
     lie_a_la_source = True     # disparaît si son lanceur meurt (voir Jeu.deplacer_projectiles)
 
-    def __init__(self, etage, source, sprite, degats, moment, rayons, delai=0.0, son=None, volume=1.0,
+    def __init__(self, etage, source, sprite, degats, moment, rayons, delai=0.0, son=None,
                  quand_touche=None):
         """UNE colonne. etage : l'étage (pour retrouver le joueur au moment où
         elle apparaît). source : le monstre qui l'a lancée. delai : secondes
         d'attente, invisible, avant d'apparaître ; elle se pose alors sous le
         joueur, là où il est à ce moment-là. Les autres paramètres : voir
         Etage.atk_en_un_point. La hitbox est le rectangle autour de l'ellipse.
-        son, volume : bruitage joué quand elle apparaît (None : muette).
+        son : Son joué quand elle apparaît (None : muette).
         quand_touche : fonction (colonne, cible, étage) appelée si elle touche (None : rien)."""
         rx, ry = rayons
         super().__init__(etage.joueur.hitbox.center, 2 * rx, 2 * ry)
@@ -71,9 +71,8 @@ class Colonne(Entite):
         self.temps = 0.0            # temps depuis l'apparition de la colonne
         self.coup_tente = False     # les dégâts ne sont tentés qu'une fois
         self.son = son
-        self.volume = volume
         self.quand_touche = quand_touche
-        self.son_canal = (None, None)   # (canal, nom) du son en cours : voir couper_son
+        self.son_canal = (None, None)   # (canal, son) du son en cours : voir couper_son
         if delai <= 0:
             self.apparaitre()
 
@@ -82,7 +81,7 @@ class Colonne(Entite):
         self.attente = 0.0
         self.hitbox.center = self.etage.joueur.hitbox.center
         # Son calé sur l'animation : il part au moment où elle apparaît.
-        self.son_canal = (sons.jouer(self.son, self.volume), self.son)
+        self.son_canal = (sons.jouer(self.son), self.son)
 
     def couper_son(self):
         """Son coupé en fondu quand la colonne disparaît avant la fin (son

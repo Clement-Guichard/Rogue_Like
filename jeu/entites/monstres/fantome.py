@@ -1,5 +1,5 @@
 """Fantôme (classe 2), 3 types : gris, noir, gros noir (sprGhost1 à 3).
-Le gros noir lance un rayon rouge (sprAtkGost3).
+Le gros noir lance un rayon rouge (sprAtkGhost3).
 Il flotte : le décalage des pieds, calculé automatiquement par Monstre, le
 fait planer au-dessus de sa hitbox.
 
@@ -7,16 +7,16 @@ Il n'a QUE des attaques à distance : il utilise donc l'IA « à distance »
 (il se tient à DISTANCE_TIR_MONSTRES du joueur et tire, sans venir au
 contact) : A_DISTANCE = True."""
 
-from config import (STATS_FANTOME, DEGATS_TIR_FANTOME, HITBOX_FANTOME, ECHELLES_FANTOME, AGRO_FANTOME,
-                    PORTEE_TIR_FANTOME, TAILLES_TIR_FANTOME, SPRITES_TIR_FANTOME, VITESSES_TIR_FANTOME,
-                    ESPACEMENT_TIR_FANTOME, IMMOBILISATION_TIR_FANTOME, POIDS_TIR_FANTOME,
-                    POIDS_LASER_CHARGE_FANTOME, DEGATS_LASER_CHARGE_FANTOME, DUREES_CHARGE_FANTOME,
-                    PORTEE_LASER_CHARGE_FANTOME, SPRITES_LASER_CHARGE_FANTOME,
-                    DUREE_IMAGE_LASER_CHARGE, IMMOBILISATION_LASER_CHARGE_FANTOME, DELAI_VISEE_LASER_CHARGE,
-                    SONS_MARCHE_FANTOME, VOLUMES_MARCHE_FANTOME, IMAGE_SON_MARCHE_FANTOME,
-                    SONS_TIR_FANTOME, VOLUMES_TIR_FANTOME, FONDUS_TIR_FANTOME, SON_LASER_CHARGE_FANTOME,
-                    VOLUME_LASER_CHARGE_FANTOME3, FONDU_LASER_CHARGE_FANTOME, SON_CHARGE_FANTOME,
-                    VOLUME_CHARGE_FANTOME3)
+from config import (STATS_FANTOME, DEGATS_TIR_FANTOME, HITBOX_FANTOME, ECHELLES_FANTOME,
+                    AGRO_FANTOME, PORTEE_TIR_FANTOME, TAILLES_TIR_FANTOME, SPRITES_TIR_FANTOME,
+                    VITESSES_TIR_FANTOME, ESPACEMENT_TIR_FANTOME, IMMOBILISATION_TIR_FANTOME,
+                    POIDS_TIR_FANTOME, POIDS_LASER_CHARGE_FANTOME, DEGATS_LASER_CHARGE_FANTOME,
+                    DUREES_CHARGE_FANTOME, PORTEE_LASER_CHARGE_FANTOME,
+                    SPRITES_LASER_CHARGE_FANTOME, DUREE_IMAGE_LASER_CHARGE,
+                    IMMOBILISATION_LASER_CHARGE_FANTOME, DELAI_VISEE_LASER_CHARGE,
+                    SONS_MARCHE_FANTOME, IMAGE_SON_MARCHE_FANTOME, SONS_TIR_FANTOME,
+                    FONDUS_TIR_FANTOME, SON_LASER_CHARGE_FANTOME, FONDU_LASER_CHARGE_FANTOME,
+                    SON_CHARGE_FANTOME)
 from jeu.entites.attaques import AttaqueContact
 from jeu.entites.monstres.monstre import Monstre, assembler_attaques, tirs_par_type
 from jeu.entites.projectile import AttaqueDistance, sprites
@@ -31,11 +31,10 @@ class Fantome(Monstre):
     ECHELLES = ECHELLES_FANTOME
     AGRO = AGRO_FANTOME
     # Bruit de déplacement (brume qui ondule) : à l'arrivée sur l'image du corps au
-    # plus haut (voir Monstre.animer). Un son et un volume par TYPE : des
-    # dictionnaires {type: valeur}, où Monstre.__init__ prend ceux de son type.
+    # plus haut (voir Monstre.animer). Un Son par TYPE : des
+    # dictionnaires {type: Son}, où Monstre.__init__ prend ceux de son type.
     IMAGE_SON_MARCHE = IMAGE_SON_MARCHE_FANTOME
     SON_MARCHE = SONS_MARCHE_FANTOME
-    VOLUME_MARCHE = VOLUMES_MARCHE_FANTOME
 
     # Tir : tous les types. Le laser du gros fantôme a une rémanence (une
     # position enregistrée toutes les ESPACEMENT_TIR_FANTOME images) et le
@@ -48,7 +47,7 @@ class Fantome(Monstre):
                          poids=POIDS_TIR_FANTOME,
                          # Son du vol (boule de brume, petit laser), coupé en fondu s'il touche ;
                          # pas de son d'impact.
-                         son=SONS_TIR_FANTOME, volume=VOLUMES_TIR_FANTOME, couper_son=True,
+                         son=SONS_TIR_FANTOME, couper_son=True,
                          fondu_son=FONDUS_TIR_FANTOME)
 
     # Son tir, et rien d'autre (aucune attaque de contact : le dictionnaire vide {}).
@@ -66,8 +65,8 @@ class Fantome(Monstre):
                                    immobilisation=IMMOBILISATION_LASER_CHARGE_FANTOME,
                                    degats=DEGATS_LASER_CHARGE_FANTOME, duree_boucle=DUREE_IMAGE_LASER_CHARGE,
                                    lancer=AttaqueContact("fantome_charge3", durees=DUREES_CHARGE_FANTOME,
-                                                         son=SON_CHARGE_FANTOME, volume=VOLUME_CHARGE_FANTOME3),
-                                   son=SON_LASER_CHARGE_FANTOME, volume=VOLUME_LASER_CHARGE_FANTOME3,
+                                                         son=SON_CHARGE_FANTOME),
+                                   son=SON_LASER_CHARGE_FANTOME,
                                    couper_son=True, fondu_son=FONDU_LASER_CHARGE_FANTOME,
                                    visee=DELAI_VISEE_LASER_CHARGE, poids=POIDS_LASER_CHARGE_FANTOME)
     ATTAQUES[3] = ATTAQUES[3] + (LASER_CHARGE,)

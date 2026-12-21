@@ -6,12 +6,11 @@ Attaques : types 1 et 2 au contact seulement, types 3 et 4 au contact et
 Le slime de feu (type 4) brûle le joueur avec ses deux attaques
 (voir jeu/entites/brulure.py)."""
 
-from config import (STATS_SLIME, DEGATS_CONTACT_SLIME, DEGATS_TIR_SLIME, HITBOX_SLIME, ECHELLES_SLIME, IMAGE_COUP_SLIME, AGRO_SLIME,
-                    PORTEE_TIR_SLIME, TAILLES_TIR_SLIME, SPRITES_TIR_SLIME, VITESSES_TIR_SLIME,
-                    SONS_MARCHE_SLIME, VOLUMES_MARCHE_SLIME, IMAGE_SON_MARCHE_SLIME,
-                    SONS_VOL_SLIME, VOLUMES_VOL_SLIME, SONS_IMPACT_SLIME, VOLUMES_IMPACT_SLIME,
-                    SONS_TOUCHE_SLIME, VOLUMES_TOUCHE_SLIME, SONS_ATTAQUE_SLIME, VOLUMES_ATTAQUE_SLIME,
-                    TYPES_BRULANTS_SLIME)
+from config import (STATS_SLIME, DEGATS_CONTACT_SLIME, DEGATS_TIR_SLIME, HITBOX_SLIME,
+                    ECHELLES_SLIME, IMAGE_COUP_SLIME, AGRO_SLIME, PORTEE_TIR_SLIME,
+                    TAILLES_TIR_SLIME, SPRITES_TIR_SLIME, VITESSES_TIR_SLIME, SONS_MARCHE_SLIME,
+                    IMAGE_SON_MARCHE_SLIME, SONS_VOL_SLIME, SONS_IMPACT_SLIME, SONS_TOUCHE_SLIME,
+                    SONS_ATTAQUE_SLIME, TYPES_BRULANTS_SLIME)
 from jeu.entites.brulure import bruler, bruler_au_tir
 from jeu.entites.monstres.monstre import (Monstre, assembler_attaques, contacts_par_type,
                                           tirs_par_type)
@@ -26,13 +25,11 @@ class Slime(Monstre):
     ECHELLES = ECHELLES_SLIME
     AGRO = AGRO_SLIME
     # Bruit de déplacement : à l'arrivée sur l'image du slime écrasé (voir Monstre.animer),
-    # et son quand il est touché. Un son et un volume par TYPE : des dictionnaires
-    # {type: valeur}, où Monstre.__init__ prend ceux de son type (voir par_type).
+    # et son quand il est touché. Un Son par TYPE : des dictionnaires
+    # {type: Son}, où Monstre.__init__ prend ceux de son type (voir par_type).
     IMAGE_SON_MARCHE = IMAGE_SON_MARCHE_SLIME
     SON_MARCHE = SONS_MARCHE_SLIME
-    VOLUME_MARCHE = VOLUMES_MARCHE_SLIME
     SON_TOUCHE = SONS_TOUCHE_SLIME
-    VOLUME_TOUCHE = VOLUMES_TOUCHE_SLIME
 
     # Tir : seulement les types 3 et 4 (les clés de SPRITES_TIR_SLIME).
     TIRS = tirs_par_type("slime", SPRITES_TIR_SLIME, nombre_sprites=SPRITES_TIR_SLIME,
@@ -40,8 +37,8 @@ class Slime(Monstre):
                          vitesse=VITESSES_TIR_SLIME, degats=DEGATS_TIR_SLIME,
                          # sons : vol (coupé s'il touche le joueur ou un mur) et impact,
                          # un par type (dictionnaires {type: valeur}, voir par_type)
-                         son=SONS_VOL_SLIME, volume=VOLUMES_VOL_SLIME, couper_son=True,
-                         son_impact=SONS_IMPACT_SLIME, volume_impact=VOLUMES_IMPACT_SLIME,
+                         son=SONS_VOL_SLIME, couper_son=True,
+                         son_impact=SONS_IMPACT_SLIME,
                          # brûlure (slime de feu) : {3: None, 4: bruler_au_tir}
                          quand_touche={t: (bruler_au_tir if t in TYPES_BRULANTS_SLIME else None)
                                        for t in SPRITES_TIR_SLIME})
@@ -50,7 +47,7 @@ class Slime(Monstre):
     # puis leur tir s'ils en ont un.
     ATTAQUES = assembler_attaques(contacts_par_type("slime", STATS, image_coup=IMAGE_COUP_SLIME,
                                                     degats=DEGATS_CONTACT_SLIME,
-                                                    son=SONS_ATTAQUE_SLIME, volume=VOLUMES_ATTAQUE_SLIME,
+                                                    son=SONS_ATTAQUE_SLIME,
                                                     # brûlure (slime de feu) : {1: None, …, 4: bruler}
                                                     effet={t: (bruler if t in TYPES_BRULANTS_SLIME else None)
                                                            for t in STATS_SLIME}),

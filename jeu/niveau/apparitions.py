@@ -11,7 +11,9 @@ Pour chaque monstre :
      et une seule au contact (attribut A_DISTANCE de l'espèce) ;
   4. son TYPE est tiré dans le tableau qui correspond au nombre de types de
      l'espèce : PROBA_TYPES_4, PROBA_TYPES_3 ou PROBA_TYPES_2 (le mage).
-Le dragon (classe 4) n'est pas tiré : il est seul au dernier étage (Etage).
+Le dragon (classe 4) n'est pas tiré : il est seul dans sa salle (Etage).
+En Ascension illimitée, au-delà du dernier étage des tableaux (le 4e), on
+prend la ligne de ce dernier étage (voir ligne_tableau).
 """
 
 from config import (NB_MONSTRES, NB_MONSTRES_A_DISTANCE, MAX_MAGES, PROBA_CLASSES,
@@ -20,6 +22,13 @@ from jeu.entites.monstres import ESPECES
 
 # Le tableau des types à utiliser, selon le nombre de types de l'espèce.
 PROBA_TYPES = {4: PROBA_TYPES_4, 3: PROBA_TYPES_3, 2: PROBA_TYPES_2}
+
+
+def ligne_tableau(numero):
+    """Ligne des tableaux d'apparition pour l'étage `numero` : la sienne, ou
+    celle du dernier étage des tableaux (4) s'il est plus loin (Ascension).
+    max(PROBA_CLASSES) : la plus grande clé du dictionnaire, 4."""
+    return min(numero, max(PROBA_CLASSES))
 
 
 def tirer_monstres(numero, rng):
@@ -34,6 +43,7 @@ def tirer_monstres(numero, rng):
     l'étage injouable. Une fois le compteur à 3, un nouveau tirage qui
     donne un mage est refait (voir tirer_monstre) jusqu'à tomber sur un
     autre monstre à distance."""
+    numero = ligne_tableau(numero)
     categories = ([True] * NB_MONSTRES_A_DISTANCE
                   + [False] * (NB_MONSTRES - NB_MONSTRES_A_DISTANCE))
     rng.shuffle(categories)

@@ -15,16 +15,15 @@ Les deux types sont « à distance » (A_DISTANCE = True) : ils se tiennent à
 distance du joueur pour lancer leurs sceaux. La frappe du mage 3 ne sert que
 si le joueur vient au contact (attaquer essaie toujours le contact en premier)."""
 
-from config import (STATS_MAGE, HITBOX_MAGE, ECHELLES_MAGE, AGRO_MAGE,
-                    DEGATS_CONTACT_MAGE, PORTEE_CONTACT_MAGE, IMAGE_COUP_MAGE, DUREES_CONTACT_MAGE,
+from config import (STATS_MAGE, HITBOX_MAGE, ECHELLES_MAGE, AGRO_MAGE, DEGATS_CONTACT_MAGE,
+                    PORTEE_CONTACT_MAGE, IMAGE_COUP_MAGE, DUREES_CONTACT_MAGE,
                     DECALAGE_BAS_CONTACT_MAGE, SEQUENCES_SCEAU_MAGE, MOMENTS_SCEAU_MAGE,
-                    DEGATS_SCEAU_MAGE, REPETITIONS_SCEAU_MAGE,
-                    PORTEE_SCEAU_MAGE, DUREES_LANCER_MAGE, PROBA_SOUTIEN_MAGE,
-                    DUREES_SOUTIEN_MAGE, IMAGE_EFFET_SOUTIEN_MAGE, RAYONS_SOUTIEN_MAGE,
-                    SOIN_SOUTIEN_MAGE, BONUS_SOUTIEN_MAGE, DECALAGE_BAS_SOUTIEN_MAGE, BONUS_MAX_SOUTIEN_MAGE,
-                    IMAGES_DESSUS_SCEAU_MAGE, RAYONS_SCEAU_MAGE, CENTRE_SCEAU_MAGE,
-                    SON_MARCHE_MAGE, VOLUME_MARCHE_MAGE, IMAGE_SON_MARCHE_MAGE,
-                    SON_SOUTIEN_MAGE, VOLUME_SOUTIEN_MAGE, SONS_SCEAU_MAGE, VOLUME_SCEAU_MAGE)
+                    DEGATS_SCEAU_MAGE, REPETITIONS_SCEAU_MAGE, PORTEE_SCEAU_MAGE,
+                    DUREES_LANCER_MAGE, PROBA_SOUTIEN_MAGE, DUREES_SOUTIEN_MAGE,
+                    IMAGE_EFFET_SOUTIEN_MAGE, RAYONS_SOUTIEN_MAGE, SOIN_SOUTIEN_MAGE,
+                    BONUS_SOUTIEN_MAGE, DECALAGE_BAS_SOUTIEN_MAGE, BONUS_MAX_SOUTIEN_MAGE,
+                    IMAGES_DESSUS_SCEAU_MAGE, RAYONS_SCEAU_MAGE, CENTRE_SCEAU_MAGE, SON_MARCHE_MAGE,
+                    IMAGE_SON_MARCHE_MAGE, SON_SOUTIEN_MAGE, SONS_SCEAU_MAGE)
 from jeu.entites.attaques import AttaqueContact, AttaqueZone, Zone, coups_autour
 from jeu.entites.monstres.monstre import Monstre
 
@@ -43,16 +42,17 @@ def sceau_mage(t):
                        portee=PORTEE_SCEAU_MAGE, degats=DEGATS_SCEAU_MAGE[t],
                        repetitions=REPETITIONS_SCEAU_MAGE[t], lancer=lancer,
                        poids=1 - PROBA_SOUTIEN_MAGE,
-                       son=SONS_SCEAU_MAGE[t], volume=VOLUME_SCEAU_MAGE)   # un son à chaque colonne
+                       son=SONS_SCEAU_MAGE[t])   # un son à chaque colonne
 
 
 def renforcer(soin, bonus, attaquant, cible):
     """Effet du sceau de soutien sur un monstre : il retrouve `soin` de ses PV
     max (sans dépasser le maximum) et ses dégâts propres augmentent de `bonus`,
-    sans dépasser ses dégâts de départ (3e valeur de sa fiche STATS) +
-    BONUS_MAX_SOUTIEN_MAGE, même avec plusieurs mages. Il brille en violet."""
+    sans dépasser ses dégâts de départ (degats_depart : sa fiche STATS, avec
+    la difficulté et l'étage, voir Monstre.__init__) + BONUS_MAX_SOUTIEN_MAGE,
+    même avec plusieurs mages. Il brille en violet."""
     cible.soigner(round(cible.pv_max * soin))
-    plafond = cible.STATS[cible.puissance][2] + BONUS_MAX_SOUTIEN_MAGE
+    plafond = cible.degats_depart + BONUS_MAX_SOUTIEN_MAGE
     cible.degats = min(cible.degats + bonus, plafond)
     cible.briller_renfort()
 
@@ -72,7 +72,7 @@ def soutien_mage(t):
                                                                    attaquant, cible),
                           cibles="allies", a_distance=True, portee=PORTEE_SCEAU_MAGE,
                           poids=PROBA_SOUTIEN_MAGE, decalage_bas=DECALAGE_BAS_SOUTIEN_MAGE,
-                          son=SON_SOUTIEN_MAGE, volume=VOLUME_SOUTIEN_MAGE)
+                          son=SON_SOUTIEN_MAGE)
 
 
 class Mage(Monstre):
@@ -87,7 +87,6 @@ class Mage(Monstre):
     # (voir Monstre.animer), même son pour les 2 types. Pas de son quand il est touché.
     IMAGE_SON_MARCHE = IMAGE_SON_MARCHE_MAGE
     SON_MARCHE = SON_MARCHE_MAGE
-    VOLUME_MARCHE = VOLUME_MARCHE_MAGE
 
     # Frappe du bâton du mage 3 : le coup porte à l'image du choc au sol ; son
     # image (avec l'onde) descend sous ses pieds de decalage_bas px.

@@ -110,7 +110,7 @@ class Ricochet:
     lie_a_la_source = False     # continue même si le joueur meurt entre-temps
 
     def __init__(self, etage, premier, source, degats, impact, depart=None, effet=None,
-                 son=(None, 1.0), couleurs=COULEURS_ARC["normale"]):
+                 son=None, couleurs=COULEURS_ARC["normale"]):
         """premier : le monstre que le couteau vient de toucher (il a déjà
         pris les dégâts du couteau).
         source : le joueur (pour savoir qui a fait les dégâts).
@@ -120,8 +120,8 @@ class Ricochet:
         None : du milieu du corps du premier monstre.
         effet : fonction effet(monstre) appelée sur chaque monstre où il
         saute (la paralysie du couteau-éclair), ou None.
-        son : (nom du fichier, volume) joué à chaque saut, avec la décharge
-        (le son d'impact du couteau-éclair) ; (None, 1.0) : silence.
+        son : Son joué à chaque saut, avec la décharge (le son d'impact du
+        couteau-éclair) ; None : silence.
         couleurs : celles de l'arc (COULEURS_ARC[armure du joueur])."""
         self.etage = etage
         self.source = source
@@ -176,7 +176,7 @@ class Ricochet:
             a = self.depart                             # le premier arc part du point d'impact du couteau
         self.arcs.append((self.prochain, a, b, random.randrange(10 ** 6)))
         self.decharges.append((self.prochain, b))
-        sons.jouer(*self.son)                           # le son d'impact, à chaque saut
+        sons.jouer(self.son)                            # le son d'impact, à chaque saut
         self.touches.append(suivant)
         if len(self.touches) > REBONDS_RICOCHET:        # premier + 3 rebonds : c'est fini
             self.termine = True

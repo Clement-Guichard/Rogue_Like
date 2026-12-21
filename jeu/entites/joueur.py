@@ -20,32 +20,26 @@ et le sens où il regarde, puis l'image courante dans cette planche.
 """
 
 import math
-import random
 
 import pygame
 
-from config import (SOIN_POTIONS, MANA_POTIONS, TAILLES_POTIONS, RESERVE_POTIONS_MAX,
-                    HITBOX_JOUEUR, ECHELLE_JOUEUR, VITESSE_JOUEUR, PV_JOUEUR, PM_JOUEUR,
-                    JOUEUR_INVINCIBLE, XP_MAX, XP_ARMURE_ANTHRACITE, XP_ARMURE_DOREE, DEGATS_BASE_JOUEUR, XP_PAR_DEGAT,
+from config import (SOIN_POTIONS, MANA_POTIONS, TAILLES_POTIONS, RESERVE_POTIONS_MAX, HITBOX_JOUEUR,
+                    ECHELLE_JOUEUR, VITESSE_JOUEUR, PV_JOUEUR, PM_JOUEUR, JOUEUR_INVINCIBLE, XP_MAX,
+                    XP_ARMURE_ANTHRACITE, XP_ARMURE_DOREE, DEGATS_BASE_JOUEUR, XP_PAR_DEGAT,
                     DEFENSE_PAR_ARMURE, DUREE_APPUI_LONG, TECHNIQUE_DE_DEPART, TIR_DE_DEPART,
-                    HAUTEUR_CASQUE,
-                    COUTEAUX_DEPART, DEGATS_COUTEAU, PORTEE_COUTEAU, HITBOX_COUTEAU,
-                    DUREE_IMAGE_LANCER, DUREE_IMAGE_TRANSITION, IMAGE_CHANGEMENT_ARMURE,
-                    TEINTE_PIERRE,
-                    DELAI_DOUBLE_APPUI, DUREE_IMAGE_ESQUIVE, DISTANCE_ESQUIVE,
-                    VITESSES_ESQUIVE, RECHARGE_ESQUIVE, ESQUIVE_INVINCIBLE, DELAI_COURSE, FACTEUR_COURSE,
-                    MEMOIRE_DOUBLE_APPUI, DUREE_IMAGE_MORT_JOUEUR,
-                    DUREE_CLIGNOTEMENT, COULEUR_TOUCHE,
-                    SON_TOUCHE, VOLUME_TOUCHE, ECART_CRIS_TOUCHE,
-                    SON_IMPOSSIBLE, VOLUME_IMPOSSIBLE, ECART_IMPOSSIBLE,
-                    VITESSE_SOIN, SON_POTION_VIE, SON_POTION_MANA, VOLUME_POTION_VIE, VOLUME_POTION_MANA,
+                    DELAI_MOLETTE, HAUTEUR_CASQUE, COUTEAUX_DEPART, DEGATS_COUTEAU, PORTEE_COUTEAU,
+                    HITBOX_COUTEAU, DUREE_IMAGE_LANCER, DUREE_IMAGE_TRANSITION,
+                    IMAGE_CHANGEMENT_ARMURE, TEINTE_PIERRE, DELAI_DOUBLE_APPUI, DUREE_IMAGE_ESQUIVE,
+                    DISTANCE_ESQUIVE, VITESSES_ESQUIVE, RECHARGE_ESQUIVE, ESQUIVE_INVINCIBLE,
+                    DELAI_COURSE, FACTEUR_COURSE, MEMOIRE_DOUBLE_APPUI, DUREE_IMAGE_MORT_JOUEUR,
+                    DUREE_CLIGNOTEMENT, COULEUR_TOUCHE, SON_TOUCHE, ECART_CRIS_TOUCHE,
+                    SON_IMPOSSIBLE, ECART_IMPOSSIBLE, VITESSE_SOIN, SON_POTION_VIE, SON_POTION_MANA,
                     NB_SONS_POTION, DUREE_NOTE_POTION, COULEUR_SOIN, PART_COULEUR_SOIN,
-                    PERIODE_CLIGNOTEMENT_SOIN,
-                    DUREES_IMAGES_MARCHE, IMAGES_APPUI_MARCHE, SON_PAS, NB_SONS_PAS, VOLUME_PAS,
-                    SON_ESQUIVE, VOLUME_ESQUIVE, SON_COUTEAU, VOLUME_COUTEAU,
-                    SON_PARADE, VOLUME_PARADE, SON_TRANSFORMATION, VOLUME_TRANSFORMATION, DEGATS_BRULURE, INTERVALLE_BRULURE,
-                    FACTEUR_DEGATS_TECHNIQUE)
-from jeu import sons
+                    PERIODE_CLIGNOTEMENT_SOIN, DUREES_IMAGES_MARCHE, IMAGES_APPUI_MARCHE, SON_PAS,
+                    SON_ESQUIVE, SON_COUTEAU, SON_PARADE, SON_TRANSFORMATION, DEGATS_BRULURE,
+                    INTERVALLE_BRULURE, FACTEUR_DEGATS_TECHNIQUE, DEGATS_LAVE, INTERVALLE_LAVE,
+                    COUPS_BRULURE, RALENTISSEMENT_LAVE, PROFONDEUR_LAVE)
+from jeu import commandes, sons
 from jeu.entites.techniques import EPEE, TECHNIQUES, REPERES_TECHNIQUES
 from jeu.entites.tirs_speciaux import TIRS_SPECIAUX_PAR_ARMURE
 from jeu.entites.depouille import Depouille
@@ -61,13 +55,14 @@ from jeu.images import ARMURES, cle_armure
 # ("couteau", "couteau_anthracite", "couteau_doree" : voir images.py, cle_armure).
 COUTEAU_PAR_ARMURE = {armure: AttaqueDistance(sprites("couteau" + cle_armure(armure)), portee=PORTEE_COUTEAU,
                                               degats=DEGATS_COUTEAU, agrandissement_hitbox=HITBOX_COUTEAU,
-                                              son=SON_COUTEAU, volume=VOLUME_COUTEAU)
+                                              son=SON_COUTEAU)
                       for armure in ARMURES}
 # Les armures dans l'ordre où il les gagne : la place dans ce tuple (0, 1, 2)
 # est le nombre de changements d'armure (voir rang_armure).
 ORDRE_ARMURES = ("normale", "anthracite", "doree")
-# Flèche -> direction (x, y) ; l'axe y de l'écran pointe vers le bas.
-FLECHES = {pygame.K_RIGHT: (1, 0), pygame.K_LEFT: (-1, 0), pygame.K_DOWN: (0, 1), pygame.K_UP: (0, -1)}
+# Action de déplacement -> direction (x, y) ; l'axe y de l'écran pointe vers
+# le bas. Les touches de ces actions (flèches ou Z, Q, S, D) : voir commandes.py.
+DIRECTIONS = {"droite": (1, 0), "gauche": (-1, 0), "bas": (0, 1), "haut": (0, -1)}
 # Chiffres qui CHOISISSENT la technique au contact (lancée ensuite par A
 # gardée) : rangée du haut ET pavé numérique.
 TOUCHES_TECHNIQUES = {pygame.K_1: "lame", pygame.K_KP1: "lame",
@@ -80,13 +75,26 @@ TOUCHES_TIRS = {pygame.K_5: "comete", pygame.K_KP5: "comete",
                 pygame.K_6: "eclair", pygame.K_KP6: "eclair",
                 pygame.K_7: "eventail", pygame.K_KP7: "eventail",
                 pygame.K_8: "couronne", pygame.K_KP8: "couronne"}
-# Touches qui déclenchent le son « impossible » pendant la pétrification :
-# épée (A), couteau (S), bouclier (E), les 4 flèches. (Les chiffres ne font
-# que choisir une technique : rien à signaler.) Les potions (D / F)
-# ont déjà leur propre test dans boire_reserve.
-TOUCHES_BLOQUEES_PETRIFIE = (pygame.K_a, pygame.K_s, pygame.K_e, *FLECHES)
+# Les attaques spéciales dans l'ordre des numéros (1 à 4, puis 5 à 8), pour la
+# molette (voir tourner_molette). dict.fromkeys garde l'ordre et retire les
+# doublons (chaque attaque y est deux fois : rangée du haut et pavé numérique).
+ORDRE_TECHNIQUES = tuple(dict.fromkeys(TOUCHES_TECHNIQUES.values()))
+ORDRE_TIRS = tuple(dict.fromkeys(TOUCHES_TIRS.values()))
+# Actions qui déclenchent le son « impossible » pendant la pétrification :
+# épée, couteau, bouclier, les 4 directions. (Les chiffres ne font que
+# choisir une technique : rien à signaler.) Les potions ont déjà leur
+# propre test dans boire_reserve.
+ACTIONS_BLOQUEES_PETRIFIE = ("epee", "couteau", "bouclier", *DIRECTIONS)
 # Sens du regard -> direction « droit devant ».
 REGARD = {"droite": (1, 0), "gauche": (-1, 0), "face": (0, 1), "dos": (0, -1)}
+
+
+def voisine(ordre, choix, sens):
+    """L'élément de `ordre` juste après `choix` (sens = 1) ou juste avant
+    (sens = -1), sans dépasser les bouts : max / min bloquent l'indice entre
+    0 et le dernier."""
+    i = ordre.index(choix) + sens
+    return ordre[max(0, min(len(ordre) - 1, i))]
 
 
 def ancrage(planche):
@@ -167,7 +175,12 @@ def ancrage_planche(nom, planche, planches):
 
 
 class Joueur(Personnage):
-    def __init__(self, centre, images):
+    MARCHE_DANS_LAVE = True     # il peut y entrer, mais il s'y brûle (avancer_lave)
+
+    def __init__(self, centre, images, xp_illimitee=False):
+        """xp_illimitee : True en Ascension illimitée : l'XP n'a plus de
+        maximum, mais ce qui en dépend (armure, défense, dégâts) s'arrête à XP_MAX."""
+        self.xp_illimitee = xp_illimitee
         largeur, hauteur = HITBOX_JOUEUR    # px à l'écran, indépendante des images
         super().__init__(centre, largeur, hauteur, VITESSE_JOUEUR, PV_JOUEUR)
         # Planches de chaque armure : {"normale": {"droite": [...], …}, "doree": {...}}.
@@ -177,7 +190,7 @@ class Joueur(Personnage):
         self.ancrages = {armure: {nom: ancrage_planche(nom, planche, planches)
                                   for nom, planche in planches.items()}
                          for armure, planches in self.armures.items()}
-        self.xp = 0                         # points d'expérience (jusqu'à XP_MAX)
+        self.xp = 0                         # points d'expérience (jusqu'à XP_MAX, sauf xp_illimitee)
         # Changement d'armure (voir avancer_transition) :
         # - armure_affichee : celle qu'on DESSINE. Elle suit self.armure (calculée
         #   d'après l'XP), mais avec un temps de retard : le temps de l'explosion ;
@@ -206,17 +219,24 @@ class Joueur(Personnage):
         # lancé par S gardée. Leurs symboles sont bleus dans la bande du haut.
         self.technique_choisie = TECHNIQUE_DE_DEPART
         self.tir_choisi = TIR_DE_DEPART
-        # Appui en cours sur A et sur S (voir lire_attaques) : depuis combien de
-        # temps la touche est enfoncée ("duree"), et ce qui a déjà été traité
-        # pendant CET appui : l'action courte ("court" : épée, couteau) et
-        # l'action longue ("long" : technique, tir spécial).
-        self.appuis = {touche: {"duree": 0.0, "court": False, "long": False}
-                       for touche in (pygame.K_a, pygame.K_s)}
+        # Config 2 : catégorie que la molette fait défiler ("contact" : 1 à 4,
+        # "distance" : 5 à 8), et heure du dernier cran de molette (None : jamais).
+        self.categorie = "contact"
+        self.derniere_molette = None
+        # Appui en cours sur l'épée et le couteau (A et S, ou clics droit et
+        # gauche, voir lire_attaques) : depuis combien de temps la touche est
+        # enfoncée ("duree"), et ce qui a déjà été traité pendant CET appui :
+        # l'action courte ("court" : épée, couteau) et l'action longue
+        # ("long" : technique, tir spécial).
+        self.appuis = {action: {"duree": 0.0, "court": False, "long": False}
+                       for action in ("epee", "couteau")}
         self.petrifie = 0.0                 # s de pétrification restantes (regard du basilic)
         # Brûlure (slime de feu, voir bruler) : pertes de PV encore à venir,
         # et s avant la prochaine.
         self.coups_brulure = 0
         self.attente_brulure = 0.0
+        self.attente_lave = 0.0             # s avant la prochaine perte dans la lave (voir avancer_lave)
+        self.dans_lave = False              # ses pieds sont-ils dans la lave ? (pour le dessin)
         self.attente_cri = 0.0              # s avant de pouvoir crier à nouveau (voir recevoir_degats)
         self.attente_impossible = 0.0       # s avant de pouvoir rejouer le son « impossible »
         # Soins en cours (potions, voir boire) : pour chaque sorte, None ou un
@@ -240,7 +260,6 @@ class Joueur(Personnage):
         # Bruits de pas (voir animer_marche) : marchait-il à l'image précédente ?
         # et numéro de la dernière variante jouée (pour ne pas la rejouer de suite).
         self.marchait = False
-        self.dernier_pas = 0
         self.recharge = 0.0
         self.horloge = 0.0
         self.fleches_avant = set()
@@ -273,7 +292,7 @@ class Joueur(Personnage):
         (Personnage.recevoir_degats, appelée par super()).
         Un coup arrêté par le bouclier fait le bruit de la parade (choc métallique)."""
         if self.bouclier_arrete(source):
-            sons.jouer(SON_PARADE, VOLUME_PARADE)
+            sons.jouer(SON_PARADE)
             return
         if ESQUIVE_INVINCIBLE and self.esquive:
             return
@@ -297,7 +316,7 @@ class Joueur(Personnage):
             rapprochés : ECART_CRIS_TOUCHE)."""
         self.clignotement = DUREE_CLIGNOTEMENT
         if self.attente_cri <= 0:
-            sons.jouer(SON_TOUCHE, VOLUME_TOUCHE)
+            sons.jouer(SON_TOUCHE)
             self.attente_cri = ECART_CRIS_TOUCHE
 
     def bouclier_arrete(self, source):
@@ -311,13 +330,42 @@ class Joueur(Personnage):
         """Attaque du slime de feu (voir jeu/entites/brulure.py) : il va
         perdre DEGATS_BRULURE PV toutes les INTERVALLE_BRULURE s, `coups` fois.
         Rien si le coup a été arrêté (bouclier, esquive) : la même règle que
-        pour les dégâts. S'il brûlait déjà, le décompte repart à `coups` sans
-        changer le rythme (max() : on garde le plus long des deux)."""
+        pour les dégâts. Sinon, il prend feu (allumer)."""
         if self.bouclier_arrete(source) or (ESQUIVE_INVINCIBLE and self.esquive):
             return
+        self.allumer(coups)
+
+    def allumer(self, coups):
+        """Il prend feu : `coups` pertes à venir. S'il brûlait déjà, le
+        décompte repart à `coups` sans changer le rythme (max() : on garde
+        le plus long des deux)."""
         if self.coups_brulure == 0:                 # nouvelle brûlure : 1re perte dans 1 s
             self.attente_brulure = INTERVALLE_BRULURE
         self.coups_brulure = max(self.coups_brulure, coups)
+
+    def bouger(self, deplacement, etage, obstacles=()):
+        """Comme pour tout le monde (Entite.bouger), mais dans la lave chaque
+        déplacement (marche, course, esquive, techniques) est multiplié par
+        RALENTISSEMENT_LAVE."""
+        if etage.dans_la_lave(self.hitbox):
+            deplacement = deplacement * RALENTISSEMENT_LAVE
+        super().bouger(deplacement, etage, obstacles)
+
+    def avancer_lave(self, dt, etage):
+        """Dans la lave (le milieu de ses pieds sur une case de lave), il perd
+        DEGATS_LAVE PV toutes les INTERVALLE_LAVE s, directement (ni défense,
+        ni bouclier, ni esquive), et il prend feu (la brûlure continue quand
+        il en sort). Le compte à rebours tourne aussi hors de la lave, sans
+        descendre sous 0 : y entrer brûle tout de suite, mais ressortir et
+        rentrer aussitôt ne fait pas perdre plus vite."""
+        self.dans_lave = etage.dans_la_lave(self.hitbox)
+        self.attente_lave = max(0.0, self.attente_lave - dt)
+        if self.attente_lave > 0 or not self.dans_lave:
+            return
+        self.pv = max(0, self.pv - DEGATS_LAVE)
+        self.reagir_au_coup()
+        self.allumer(COUPS_BRULURE)
+        self.attente_lave = INTERVALLE_LAVE
 
     def avancer_brulure(self, dt):
         """Le compte à rebours de la brûlure : à 0, il perd DEGATS_BRULURE PV
@@ -454,7 +502,7 @@ class Joueur(Personnage):
                 return
             self.transition = self.armure
             self.temps_transition = 0.0
-            sons.jouer(SON_TRANSFORMATION, VOLUME_TRANSFORMATION)   # une seule fois, au début
+            sons.jouer(SON_TRANSFORMATION)   # une seule fois, au début
         self.temps_transition += dt
         image = int(self.temps_transition / DUREE_IMAGE_TRANSITION)
         if image >= IMAGE_CHANGEMENT_ARMURE:
@@ -471,13 +519,16 @@ class Joueur(Personnage):
         return planche[min(image, len(planche) - 1)]
 
     def gagner_xp(self, points):
-        """Ajoute de l'XP, sans dépasser XP_MAX. Sa défense suit son armure :
+        """Ajoute de l'XP, sans dépasser XP_MAX (sans limite si xp_illimitee).
+        Sa défense suit son armure :
         DEFENSE_PAR_ARMURE par changement d'armure (0, puis 2, puis 4).
         Pourquoi pas une propriété comme degats ? Personnage.__init__ écrit
         déjà self.defense = 0 : une propriété sans « setter » refuserait cette
         écriture. On la met donc à jour ici, au seul endroit où l'XP change
         (elle ne baisse jamais)."""
-        self.xp = min(XP_MAX, self.xp + points)
+        self.xp += points
+        if not self.xp_illimitee:
+            self.xp = min(XP_MAX, self.xp)
         self.defense = DEFENSE_PAR_ARMURE * self.rang_armure
 
     def test_dragon(self):
@@ -506,14 +557,16 @@ class Joueur(Personnage):
         """Statistique de dégâts du joueur : DEGATS_BASE_JOUEUR, + 1 tous les
         XP_PAR_DEGAT points d'XP (// = division entière : 149 // 50 = 2).
         @property : on écrit joueur.degats, sans parenthèses, et la valeur est
-        recalculée à chaque lecture ; elle suit donc toujours l'XP."""
-        return DEGATS_BASE_JOUEUR + self.xp // XP_PAR_DEGAT
+        recalculée à chaque lecture ; elle suit donc toujours l'XP.
+        Au-delà de XP_MAX (Ascension illimitée), elle ne monte plus : min(…)."""
+        return DEGATS_BASE_JOUEUR + min(self.xp, XP_MAX) // XP_PAR_DEGAT
 
     # --- Commandes ---
 
     @staticmethod
     def lire_clavier():
-        """Direction voulue d'après les flèches enfoncées.
+        """Direction voulue d'après les touches de déplacement enfoncées
+        (flèches ou Z, Q, S, D selon la configuration, voir commandes.py).
 
         get_pressed() dit quelles touches sont enfoncées EN CE MOMENT
         (contrairement aux événements KEYDOWN, qui n'arrivent qu'une fois
@@ -522,9 +575,8 @@ class Joueur(Personnage):
         Haut + droite donne (1, -1) : une diagonale, sans code en plus.
         L'axe Y de l'écran pointe vers le bas, d'où bas - haut.
         """
-        touches = pygame.key.get_pressed()
-        dx = touches[pygame.K_RIGHT] - touches[pygame.K_LEFT]
-        dy = touches[pygame.K_DOWN] - touches[pygame.K_UP]
+        dx = commandes.enfoncee("droite") - commandes.enfoncee("gauche")
+        dy = commandes.enfoncee("bas") - commandes.enfoncee("haut")
         return pygame.Vector2(dx, dy)
 
     def regarder_de_cote(self):
@@ -607,11 +659,11 @@ class Joueur(Personnage):
         soin = self.soins[sorte]
         duree = (soin["total"] - soin["donne"]) / VITESSE_SOIN
         notes = min(NB_SONS_POTION, max(1, math.ceil(duree / DUREE_NOTE_POTION - 1e-9)))
-        nom, volume = ((SON_POTION_VIE, VOLUME_POTION_VIE) if sorte == "vie"
-                       else (SON_POTION_MANA, VOLUME_POTION_MANA))
+        son = SON_POTION_VIE if sorte == "vie" else SON_POTION_MANA
         if soin["canal"]:
             soin["canal"].fadeout(100)
-        soin["canal"] = sons.jouer(f"{nom}_{notes:02d}.wav", volume)
+        # _replace : le même Son avec un autre fichier (le nom complet), même volume.
+        soin["canal"] = sons.jouer(son._replace(fichier=f"{son.fichier}_{notes:02d}.wav"))
 
     def avancer_soins(self, dt):
         """Rend les points des soins en cours, VITESSE_SOIN par seconde.
@@ -646,7 +698,7 @@ class Joueur(Personnage):
         """Joue le son « action impossible » (au plus un toutes les
         ECART_IMPOSSIBLE s, même si la touche reste enfoncée)."""
         if self.attente_impossible <= 0:
-            sons.jouer(SON_IMPOSSIBLE, VOLUME_IMPOSSIBLE)
+            sons.jouer(SON_IMPOSSIBLE)
             self.attente_impossible = ECART_IMPOSSIBLE
 
     def ranger_potion(self, sorte, taille):
@@ -806,16 +858,15 @@ class Joueur(Personnage):
         Pourquoi garder le regard du 1er appui ? Le 1er appui le fait marcher,
         donc se tourner vers la flèche. Pour un pas chassé en arrière, il faut
         retrouver le côté où il regardait AVANT."""
-        touches = pygame.key.get_pressed()
-        enfoncees = {touche for touche in FLECHES if touches[touche]}
+        enfoncees = {nom for nom in DIRECTIONS if commandes.enfoncee(nom)}
         resultat = None
-        for touche in enfoncees - self.fleches_avant:          # les flèches qu'on vient d'enfoncer
-            premier = self.premiers_appuis.get(touche)
+        for nom in enfoncees - self.fleches_avant:             # les directions qu'on vient d'enfoncer
+            premier = self.premiers_appuis.get(nom)
             if premier and self.horloge - premier[0] <= DELAI_DOUBLE_APPUI:
-                resultat = (pygame.Vector2(FLECHES[touche]), premier[1], premier[2])
-                del self.premiers_appuis[touche]               # un 3e appui recommence à zéro
+                resultat = (pygame.Vector2(DIRECTIONS[nom]), premier[1], premier[2])
+                del self.premiers_appuis[nom]                  # un 3e appui recommence à zéro
             else:
-                self.premiers_appuis[touche] = (self.horloge, self.vers_gauche, self.sens)
+                self.premiers_appuis[nom] = (self.horloge, self.vers_gauche, self.sens)
         self.fleches_avant = enfoncees
         return resultat
 
@@ -838,7 +889,7 @@ class Joueur(Personnage):
             mouvement = "avant" if (direction.x < 0) == self.vers_gauche else "arriere"
         self.esquive = (f"esquive_{self.sens}_{mouvement}", direction, DISTANCE_ESQUIVE)
         self.premiere_image()
-        sons.jouer(SON_ESQUIVE, VOLUME_ESQUIVE)      # appui au sol + souffle (version DE)
+        sons.jouer(SON_ESQUIVE)      # appui au sol + souffle (version DE)
 
     def avancer_esquive(self, dt, etage, obstacles):
         """Fait avancer l'esquive en cours : une image toutes les
@@ -876,7 +927,7 @@ class Joueur(Personnage):
         tir choisi à la place de la technique. Le couteau ne part qu'à la
         fin de son lancer : le tir spécial le remplace avant.
         Les deux touches suivent donc la même règle : une boucle sur les deux.
-        Pour chacune, self.appuis[touche] compte la durée de l'appui et retient
+        Pour chacune, self.appuis[action] compte la durée de l'appui et retient
         ce qui a déjà été traité (les méthodes renvoient True quand l'appui est
         traité, False s'il faut réessayer à l'image suivante) ; tout est remis
         à zéro quand la touche est relâchée."""
@@ -888,13 +939,13 @@ class Joueur(Personnage):
         chiffre = next((nom for touche, nom in TOUCHES_TIRS.items() if touches[touche]), None)
         if chiffre:
             self.tir_choisi = chiffre
-        # (touche, action courte, action longue, avec quoi lancer l'action longue)
-        for touche, court, long, choix in ((pygame.K_a, self.attaquer, self.commencer_technique,
+        # (action, action courte, action longue, avec quoi lancer l'action longue)
+        for action, court, long, choix in (("epee", self.attaquer, self.commencer_technique,
                                             self.technique_choisie),
-                                           (pygame.K_s, self.commencer_lancer, self.commencer_tir_special,
+                                           ("couteau", self.commencer_lancer, self.commencer_tir_special,
                                             self.tir_choisi)):
-            appui = self.appuis[touche]
-            if not touches[touche]:         # relâchée : le prochain appui repart de zéro
+            appui = self.appuis[action]
+            if not commandes.enfoncee(action):  # relâchée : le prochain appui repart de zéro
                 appui.update(duree=0.0, court=False, long=False)
                 continue
             appui["duree"] += dt
@@ -914,6 +965,7 @@ class Joueur(Personnage):
         self.decompter_attentes(dt)
         self.avancer_soins(dt)             # potions : même pendant une attaque ou une esquive
         self.avancer_brulure(dt)           # brûlure : quoi qu'il fasse, même pétrifié
+        self.avancer_lave(dt, etage)       # lave (salle du dragon) : idem
         # Les flèches sont lues à chaque image, quoi qu'il fasse : sinon un appui
         # fait pendant une attaque serait pris pour un nouvel appui ensuite.
         self.retenir_double_appui()
@@ -942,10 +994,10 @@ class Joueur(Personnage):
         if self.en_lancer:
             self.avancer_lancer(dt, etage)
             return
-        # Protection : tant que E est enfoncée (get_pressed, comme les
-        # flèches), il reste immobile derrière son bouclier, dans le sens où
+        # Protection : tant que la touche du bouclier (E ou Espace) est
+        # enfoncée, il reste immobile derrière son bouclier, dans le sens où
         # il regardait. Dès qu'on la relâche, il se relève.
-        self.protege = bool(pygame.key.get_pressed()[pygame.K_e])
+        self.protege = commandes.enfoncee("bouclier")
         if self.protege:
             self.regarder_de_cote()
             self.premiere_image()
@@ -993,9 +1045,39 @@ class Joueur(Personnage):
         A ou S gardée pendant la pétrification : rien ne partira à la fin, il
         faudra relâcher la touche et appuyer de nouveau."""
         self.petrifie = max(0.0, self.petrifie - dt)
-        touches = pygame.key.get_pressed()
-        if any(touches[t] for t in TOUCHES_BLOQUEES_PETRIFIE):
+        if any(commandes.enfoncee(action) for action in ACTIONS_BLOQUEES_PETRIFIE):
             self.signaler_impossible()
+        self.ignorer_appuis_en_cours()
+
+    def tourner_molette(self, sens):
+        """Un cran de molette (config 2) : sens = 1 vers le haut (attaque
+        suivante), -1 vers le bas (précédente), dans la catégorie choisie.
+        Ça ne boucle pas : arrivé à 4 (ou 8), tourner vers le haut ne fait rien.
+        Un coup de molette envoie souvent plusieurs crans à la suite : seul le
+        1er compte. Un cran arrivé moins de DELAI_MOLETTE s après le précédent
+        fait partie du même coup (on retient l'heure de CHAQUE cran : tant
+        qu'on tourne, on reste dans le même coup)."""
+        meme_coup = (self.derniere_molette is not None
+                     and self.horloge - self.derniere_molette < DELAI_MOLETTE)
+        self.derniere_molette = self.horloge
+        if meme_coup:
+            return
+        if self.categorie == "contact":
+            self.technique_choisie = voisine(ORDRE_TECHNIQUES, self.technique_choisie, sens)
+        else:
+            self.tir_choisi = voisine(ORDRE_TIRS, self.tir_choisi, sens)
+
+    def changer_categorie(self):
+        """Clic sur la molette (config 2) : passe des attaques de contact à
+        celles à distance, et inversement. Chaque catégorie garde son attaque
+        choisie."""
+        self.categorie = "distance" if self.categorie == "contact" else "contact"
+
+    def ignorer_appuis_en_cours(self):
+        """L'appui en cours sur l'épée et le couteau ne lancera rien : il
+        faudra relâcher puis appuyer de nouveau. Sert pendant la pétrification,
+        et au lancement de la partie (le clic gauche sur le bouton de
+        difficulté ne doit pas lancer un couteau)."""
         for appui in self.appuis.values():
             appui["court"] = appui["long"] = True
 
@@ -1041,12 +1123,10 @@ class Joueur(Personnage):
             self.jouer_pas()
 
     def jouer_pas(self):
-        """Un bruit de pas : une des NB_SONS_PAS variantes, tirée au hasard
+        """Un bruit de pas : une des variantes de SON_PAS, tirée au hasard
         mais différente de la précédente (deux pas identiques de suite
-        sonneraient « mécaniques »)."""
-        variantes = [n for n in range(1, NB_SONS_PAS + 1) if n != self.dernier_pas] or [1]
-        self.dernier_pas = random.choice(variantes)
-        sons.jouer(f"{SON_PAS}_{self.dernier_pas}.wav", VOLUME_PAS)
+        sonneraient « mécaniques ») : sons.jouer s'en charge."""
+        sons.jouer(SON_PAS)
 
     def avancer_lancer(self, dt, etage):
         """Joue l'animation de lancer (une image toutes les
@@ -1098,6 +1178,12 @@ class Joueur(Personnage):
         elif couleur_soin:
             image = melanger(image, couleur_soin, PART_COULEUR_SOIN)   # potion (voir boire)
         position = self.rect_image(nom, image)
+        if self.dans_lave:
+            # Enfoncé dans la lave : on ne dessine que le haut de l'image, jusqu'à
+            # PROFONDEUR_LAVE px au-dessus du bas de ses pieds (= bas de la hitbox).
+            # subsurface : un morceau de l'image, sans la recopier.
+            hauteur = self.hitbox.bottom - PROFONDEUR_LAVE - position.top
+            image = image.subsurface((0, 0, image.get_width(), max(1, min(image.get_height(), hauteur))))
         surface.blit(image, position)
         # Brûlure et explosion du changement d'armure : par-dessus lui, sur son
         # CORPS (le rectangle de ses pixels visibles), pas sur ses pieds.

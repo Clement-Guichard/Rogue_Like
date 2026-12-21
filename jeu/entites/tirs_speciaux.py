@@ -25,12 +25,11 @@ from dataclasses import dataclass
 from functools import partial
 
 from config import (COUTS_PM_TIRS, DEGATS_TIRS, PORTEE_COUTEAU_ECLAIR, VITESSE_COUTEAU_ECLAIR,
-                    PARALYSIE_COUTEAU_ECLAIR, HITBOX_COUTEAU,
-                    PORTEE_COMETE, VITESSE_COMETE, DUREE_IMAGE_EXPLOSION_COMETE, DECALAGE_COMETE,
-                    ANGLE_EVENTAIL, NB_LAMES_EVENTAIL, PORTEE_EVENTAIL, VITESSE_EVENTAIL,
-                    ANGLE_COURONNE, NB_LAMES_COURONNE, PORTEE_COURONNE, VITESSE_COURONNE,
-                    DEGATS_CONTACT_COURONNE, RAYONS_COURONNE, SONS_TIRS, VOLUMES_TIRS,
-                    NB_LAMES_TIRS)
+                    PARALYSIE_COUTEAU_ECLAIR, HITBOX_COUTEAU, PORTEE_COMETE, VITESSE_COMETE,
+                    DUREE_IMAGE_EXPLOSION_COMETE, DECALAGE_COMETE, ANGLE_EVENTAIL,
+                    NB_LAMES_EVENTAIL, PORTEE_EVENTAIL, VITESSE_EVENTAIL, ANGLE_COURONNE,
+                    NB_LAMES_COURONNE, PORTEE_COURONNE, VITESSE_COURONNE, DEGATS_CONTACT_COURONNE,
+                    RAYONS_COURONNE, SONS_TIRS, NB_LAMES_TIRS)
 from jeu.entites.attaques import AttaqueContact, Zone
 from jeu.entites.projectile import AttaqueDistance
 from jeu.entites.ricochet import COULEURS_ARC, Ricochet
@@ -67,24 +66,23 @@ class TirSpecial:
 def lancer(animation, durees, nom, coups=(), degats=None):
     """Animation de lancer du tir `nom` (son coût en PM pris dans config.py).
     Son bruitage : le CHARGEMENT (1er son du trio SONS_TIRS[nom]), joué au
-    début du lancer par commencer_attaque, au volume VOLUMES_TIRS[nom]."""
+    début du lancer par commencer_attaque."""
     return AttaqueContact(animation, durees=durees, degats=degats, coups=coups,
                           cout_pm=COUTS_PM_TIRS[nom],
-                          son=SONS_TIRS[nom][0], volume=VOLUMES_TIRS[nom])
+                          son=SONS_TIRS[nom][0])
 
 
 def projectile(nom, sprite, portee, vitesse, couper, **reglages):
     """L'AttaqueDistance du tir `nom` : ses dégâts (config.py), la hitbox
     agrandie du couteau normal (HITBOX_COUTEAU), et ses sons : le VOL (2e son
-    du trio SONS_TIRS[nom]) et l'IMPACT (3e), au volume du tir. couper : True
+    du trio SONS_TIRS[nom]) et l'IMPACT (3e). couper : True
     si le vol est coupé quand le projectile touche (tir simple), False s'il va
     au bout (tir multiple). Les autres réglages sont passés tels quels."""
     _, vol, impact = SONS_TIRS[nom]
-    volume = VOLUMES_TIRS[nom]
     return AttaqueDistance((sprite,), portee=portee, vitesse=vitesse, degats=DEGATS_TIRS[nom],
                            agrandissement_hitbox=HITBOX_COUTEAU,
-                           son=vol, volume=volume, couper_son=couper,
-                           son_impact=impact, volume_impact=volume, **reglages)
+                           son=vol, couper_son=couper,
+                           son_impact=impact, **reglages)
 
 
 # LancerMagique et LancerEventail : 8 images ; élan et charge (0-3), le couteau
@@ -136,7 +134,7 @@ def eclair_touche(projectile, cible, etage, couleurs=COULEURS_ARC["normale"]):
     paralyser_monstre(cible)
     etage.projectiles.append(Ricochet(etage, cible, projectile.source, projectile.degats, projectile.impact,
                                       depart=projectile.point_impact, effet=paralyser_monstre,
-                                      son=(projectile.son_impact, projectile.volume_impact),
+                                      son=projectile.son_impact,
                                       couleurs=couleurs))
 
 

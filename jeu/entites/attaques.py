@@ -26,7 +26,7 @@ import math
 
 import pygame
 
-from config import PORTEE_MONSTRES
+from config import PORTEE_MONSTRES, Son
 from jeu.entites.entite import dans_ellipse
 
 
@@ -174,9 +174,8 @@ class AttaqueContact:
                                     # d'autant (onde du mage, os du squelette)
     cibles: str = "ennemis"         # "ennemis" ou "allies" (le soutien du mage vise les monstres)
     a_distance: bool = False        # monstres : tirée au sort avec les attaques de loin (regard, soutien)
-    son: str | None = None          # bruitage joué au lancement : nom du fichier .wav, rangé à côté de
-                                    # ses sprites (cherché dans Sprites/, voir jeu/sons.py) ; None = muette
-    volume: float = 1.0             # volume de ce bruitage : 0 = muet, 1 = niveau du fichier
+    son: Son | None = None          # bruitage joué au lancement (Son de config.py : fichier .wav rangé à
+                                    # côté de ses sprites, et volume ; voir jeu/sons.py) ; None = muette
 
     def coup(self, image):
         """(numéro du coup, sa Zone) si un coup est actif à cette image, sinon None."""
@@ -211,8 +210,8 @@ class AttaqueZone:
     repetitions: int = 1            # nombre de colonnes à la suite (lancées à INTERVALLE_COLONNES s
                                     # d'intervalle, réglé dans l'étage : voir Etage.atk_en_un_point)
     lancer: AttaqueContact | None = None   # animation jouée par le monstre en la lançant (sans coup)
-    son: str | None = None          # bruitage joué quand CHAQUE colonne apparaît (voir Colonne.apparaitre) ; None = muette
-    volume: float = 1.0             # son volume : la colonne est sous le joueur, pas de baisse avec la distance
+    son: Son | None = None          # bruitage joué quand CHAQUE colonne apparaît (voir Colonne.apparaitre) ; None = muette.
+                                    # La colonne est sous le joueur : pas de baisse avec la distance.
     quand_touche: Callable | None = None   # fonction (colonne, cible, étage) appelée si elle touche (comme un projectile)
 
 

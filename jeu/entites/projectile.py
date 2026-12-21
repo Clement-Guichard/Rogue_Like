@@ -37,7 +37,7 @@ from typing import Callable
 
 import pygame
 
-from config import VITESSE_REFERENCE, VITESSE_TIR, HITBOX_PROJECTILE, DEBUT_ESTOMPE, FONDU_SON_VOL
+from config import VITESSE_REFERENCE, VITESSE_TIR, HITBOX_PROJECTILE, DEBUT_ESTOMPE, FONDU_SON_VOL, Son
 from jeu import sons
 from jeu.entites.entite import Entite
 from jeu.images import agrandir, miroir
@@ -103,10 +103,9 @@ class AttaqueDistance:
     # longue (la comète, 100 px) est ainsi reculée derrière sa hitbox, qui
     # reste à la pointe : elle touche quand la pointe arrive, pas sa queue.
     decalage: float | None = None
-    # Bruitage joué quand le projectile part (voir Entite.tirer) : un nom de
-    # fichier, un tuple de variantes (voir sons.jouer), ou None (silence).
-    son: str | tuple | None = None
-    volume: float = 1.0             # 0 = muet, 1 = niveau du fichier
+    # Bruitage joué quand le projectile part (voir Entite.tirer) : un Son de
+    # config.py (fichier ou variantes, et volume), ou None (silence).
+    son: Son | None = None
     # True : ce son (le VOL du projectile) est coupé en fondu quand le
     # projectile touche une cible ou un mur (comète, éclair). False : il va
     # au bout (couteau normal, son bref ; tir multiple, son de toute la volée).
@@ -116,8 +115,7 @@ class AttaqueDistance:
     fondu_son: int = FONDU_SON_VOL
     # Bruitage joué là où il touche une cible ou un mur (pas au bout de sa
     # portée, quand il n'a rien touché), ou None.
-    son_impact: str | tuple | None = None
-    volume_impact: float = 1.0
+    son_impact: Son | None = None
     # Fonction appelée quand il touche une cible, ou None : rien de plus que
     # les dégâts. Elle reçoit (projectile, cible, etage) : le projectile sait
     # qui l'a lancé (projectile.source), ses dégâts (projectile.degats), où il
@@ -278,8 +276,7 @@ class Projectile(Entite):
         self.duree_impact = attaque.duree_impact
         self.point_impact = None    # où il a touché (centre de l'image de la tête), voir toucher
         self.son_impact = attaque.son_impact        # bruitage de l'impact (voir toucher)
-        self.volume_impact = attaque.volume_impact
-        # Son du vol à couper quand il s'arrête : (canal, nom) donné par
+        # Son du vol à couper quand il s'arrête : (canal, son) donné par
         # Entite.tirer après l'avoir lancé, si l'attaque a couper_son ; sinon None.
         self.son_vol = None
         self.fondu_son = attaque.fondu_son
@@ -405,9 +402,9 @@ class Projectile(Entite):
         if etage.murs_autour(self.zone_murs, lave=False):
             self.en_vol = False
             self.couper_son_vol()       # contre un mur : le vol s'arrête net…
-            # …et l'impact sonne, comme sur une cible. volume_son : plus faible
+            # …et l'impact sonne, comme sur une cible. poids_son : plus faible
             # si le tireur (un monstre) est loin du joueur ; tel quel pour le joueur.
-            sons.jouer(self.son_impact, self.source.volume_son(self.volume_impact))
+            sons.jouer(self.son_impact, self.source.poids_son())
         elif self.parcouru >= self.portee:
             self.en_vol = False         # bout de la course : le son s'éteint tout seul
 
@@ -426,7 +423,7 @@ class Projectile(Entite):
         # l'image, qui peut être reculé (decalage).
         self.point_impact = (self.hitbox.centerx, self.hitbox.centery - self.hauteur)
         self.couper_son_vol()                           # le vol s'arrête…
-        sons.jouer(self.son_impact, self.volume_impact)   # …et l'impact prend le relais
+        sons.jouer(self.son_impact)                      # …et l'impact prend le relais
         if self.quand_touche:
             self.quand_touche(self, cible, etage)
 

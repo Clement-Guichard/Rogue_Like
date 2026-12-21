@@ -9,59 +9,58 @@ dégâts du joueur, au plus UNE fois par plage. Le tourbillon a 2 plages (2
 tours) : un monstre resté dans la zone est touché 2 fois.
 """
 
-from config import (DEGATS_EPEE, VOLUME_EPEE, DUREE_IMAGE_ATTAQUE, IMAGES_FRAPPE, PORTEE_EPEE,
-                    ZONE_EPEE_HAUT, ZONE_EPEE_BAS,
-                    PORTEE_LAME, HAUT_LAME, RAYON_TOURBILLON, PORTEE_RUEE, HAUT_RUEE,
-                    DISTANCE_RUEE, VITESSES_RUEE, RAYON_ECLAIRS, ZONE_TECHNIQUE_BAS,
-                    COUTS_PM_TECHNIQUES, DEGATS_TECHNIQUES, VOLUMES_TECHNIQUES)
+from config import (DEGATS_EPEE, SON_EPEE, DUREE_IMAGE_ATTAQUE, IMAGES_FRAPPE, PORTEE_EPEE,
+                    ZONE_EPEE_HAUT, ZONE_EPEE_BAS, PORTEE_LAME, HAUT_LAME, RAYON_TOURBILLON,
+                    PORTEE_RUEE, HAUT_RUEE, DISTANCE_RUEE, VITESSES_RUEE, RAYON_ECLAIRS,
+                    ZONE_TECHNIQUE_BAS, COUTS_PM_TECHNIQUES, DEGATS_TECHNIQUES, SONS_TECHNIQUES)
 from jeu.entites.attaques import AttaqueContact, Deplacement, Zone
 
 # Coup d'épée (touche A) : 4 images ; il frappe pendant les IMAGES_FRAPPE, dans
 # le rectangle devant lui (PORTEE_EPEE, de ZONE_EPEE_HAUT au-dessus de ses pieds
 # à ZONE_EPEE_BAS en dessous). Planches "attaque_droite" / "attaque_gauche".
-# son : souffle qui fend l'air (proposition AV), rangé à côté de AtaqueDroite.png.
+# son : souffle qui fend l'air (proposition AV), rangé à côté de AttaqueDroite.png.
 EPEE = AttaqueContact("attaque", durees=(DUREE_IMAGE_ATTAQUE,) * 4, degats=DEGATS_EPEE,
-                      son="AtaqueDroite.wav", volume=VOLUME_EPEE,
+                      son=SON_EPEE,
                       coups=((IMAGES_FRAPPE[0], IMAGES_FRAPPE[-1],
                               Zone("devant", (PORTEE_EPEE, ZONE_EPEE_HAUT, ZONE_EPEE_BAS))),))
 
 
 def technique(nom, **reglages):
-    """La fiche de la technique `nom`, avec son coût en PM, ses dégâts et le
-    volume de son bruitage pris dans config.py (COUTS_PM_TECHNIQUES,
-    DEGATS_TECHNIQUES, VOLUMES_TECHNIQUES)."""
+    """La fiche de la technique `nom`, avec son coût en PM, ses dégâts et son
+    bruitage pris dans config.py (COUTS_PM_TECHNIQUES, DEGATS_TECHNIQUES,
+    SONS_TECHNIQUES)."""
     return AttaqueContact(nom, cout_pm=COUTS_PM_TECHNIQUES[nom], degats=DEGATS_TECHNIQUES[nom],
-                          volume=VOLUMES_TECHNIQUES[nom], **reglages)
+                          son=SONS_TECHNIQUES[nom], **reglages)
 
 
 TOURBILLON = Zone("ellipse", RAYON_TOURBILLON)     # ellipse au sol centrée sur ses pieds
 ECLAIRS = Zone("ellipse", RAYON_ECLAIRS)
 
-# --- Les 4 techniques (planches : Armure_normale/AtaquesContact/AtkContactSpé1..4) ---
-# son : bruitage joué au lancement, rangé dans le même dossier que la planche de
-# l'armure normale ; commun aux 3 armures (fabriqué par Claude outputs/bruitages/).
+# --- Les 4 techniques (planches : Armure_normale/AttaquesContact/AtkContactSpé1..4) ---
+# son : bruitage joué au lancement (SONS_TECHNIQUES, config.py), rangé dans le même
+# dossier que la planche de l'armure normale ; commun aux 3 armures.
 TECHNIQUES = {
     # 1 : lame de lumière. Lever, la lame brille, l'aura s'allonge, coup à l'image 13 (+ impact 14).
-    "lame": technique("lame", durees=(0.1,) * 20, son="LameDeLumiere.wav",
+    "lame": technique("lame", durees=(0.1,) * 20,
                       coups=((13, 14, Zone("devant", (PORTEE_LAME, HAUT_LAME, ZONE_TECHNIQUE_BAS))),)),
     # 2 : tourbillon. Préparation (0-2), 2 tours en 1 s (3-12, puis 13-22), fin (23-27).
-    "tourbillon": technique("tourbillon", durees=(0.1,) * 3 + (0.05,) * 20 + (0.1,) * 5, son="Tourbillon.wav",
+    "tourbillon": technique("tourbillon", durees=(0.1,) * 3 + (0.05,) * 20 + (0.1,) * 5,
                             coups=((3, 12, TOURBILLON), (13, 22, TOURBILLON))),
     # 3 : ruée offensive. Préparation (0-2), ruée de 180 px (3-8), freinage (9-11). De côté seulement.
-    "ruee": technique("ruee", durees=(0.1,) * 3 + (0.05,) * 6 + (0.1,) * 3, son="RueeOffensive.wav",
+    "ruee": technique("ruee", durees=(0.1,) * 3 + (0.05,) * 6 + (0.1,) * 3,
                       coups=((3, 8, Zone("devant", (PORTEE_RUEE, HAUT_RUEE, ZONE_TECHNIQUE_BAS))),),
                       deplacement=Deplacement((3, 8), DISTANCE_RUEE, VITESSES_RUEE)),
     # 4 : déchaînement d'éclairs. Lever (0-1), épée levée à la verticale (2), la foudre la frappe 6 fois
     # (3-8), épée chargée (9), épée à l'horizontale (10), la lame touche le sol (11),
     # tempête d'1 s (12-31), fin (32-34) : 2,5 s. 4 coups de 5 images (0,25 s)
     # pendant la tempête.
-    "eclairs": technique("eclairs", durees=(0.1,) * 12 + (0.05,) * 20 + (0.1,) * 3, son="DechainementEclairs.wav",
+    "eclairs": technique("eclairs", durees=(0.1,) * 12 + (0.05,) * 20 + (0.1,) * 3,
                          coups=((12, 16, ECLAIRS), (17, 21, ECLAIRS), (22, 26, ECLAIRS), (27, 31, ECLAIRS))),
 }
 
 # Dessin seulement (voir Joueur.ancrage_technique) : repère du chevalier SEUL dans
 # une image de la planche (les effets dépassent sous ses pieds). La case 92 × 79 de
-# AtaqueDroite est posée à (marge gauche, marge haut) dans chaque image ; son casque
+# AttaqueDroite est posée à (marge gauche, marge haut) dans chaque image ; son casque
 # est à x = 28,5 et le bas de ses pieds à y = 78 dans cette case.
 # Repère = (marge gauche + 28,5, marge haut + 78). Les images du tourbillon sont
 # calées casque au-dessus des pieds : axe x = 115, pieds y = 133.

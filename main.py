@@ -9,12 +9,15 @@ ruée offensive, déchaînement d'éclairs), lancée en gardant A enfoncée
 lancé en gardant S enfoncée (techniques et tirs coûtent des PM)
 E (maintenue) = se protéger derrière le bouclier
 D = boire une potion de vie de la réserve, F = une potion de mana
-R = nouvel étage (outil de test), M = immortel jusqu'à la fin de la partie
-(outil de test), F11 = plein écran, Échap = quitter.
-La graine de l'étage est affichée dans le titre de la fenêtre.
+Outils de test : P = nouvel étage, M = immortel jusqu'à la fin de la partie,
+G = armure dorée, couteaux et potions (pour essayer le dragon).
+F11 = plein écran, Échap = quitter.
+Le jeu s'ouvre sur une fenêtre de lancement (jeu/menu.py) : on clique sur un
+mode de jeu, puis sur une difficulté pour commencer, ou sur « Règles du jeu ».
+Le mode, la difficulté et la graine sont affichés dans le titre de la fenêtre.
 """
 
 from jeu.jeu import Jeu
 
 if __name__ == "__main__":
-    Jeu().lancer()
+    Jeu(avec_menu=True).lancer()

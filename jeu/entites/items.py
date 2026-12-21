@@ -11,7 +11,7 @@ Jeu ne sait pas quel objet le joueur touche, il appelle appliquer() et
 chaque objet fait son effet.
 """
 
-from config import (DUREE_IMAGE_ANIMATION, HITBOX_POTION, PROBA_FIOLE_MANA,
+from config import (COUTEAUX_MAX, DUREE_IMAGE_ANIMATION, HITBOX_POTION, PROBA_FIOLE_MANA,
                     COUTEAUX_LOOT, HITBOX_COUTEAUX,
                     CLIGNOTEMENT_LENT, CLIGNOTEMENT_RAPIDE, DUREE_VIE_ITEM,
                     DUREE_TEMPS_CLIGNOTEMENT,
@@ -134,8 +134,12 @@ class Couteaux(Item):
         self.nombre = nombre
 
     def appliquer(self, joueur):
-        """Toujours ramassé : les couteaux vont dans la poche du joueur."""
-        joueur.couteaux += self.nombre
+        """Les couteaux vont dans la poche du joueur, sans dépasser
+        COUTEAUX_MAX (le surplus est perdu). Poche déjà pleine : le tas
+        reste par terre (False = pas ramassé)."""
+        if joueur.couteaux >= COUTEAUX_MAX:
+            return False
+        joueur.couteaux = min(joueur.couteaux + self.nombre, COUTEAUX_MAX)
         return True
 
 

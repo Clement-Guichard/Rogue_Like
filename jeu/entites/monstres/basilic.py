@@ -1,20 +1,18 @@
 """Basilic (classe 1), 3 types : marron, bleu, bleu aux yeux rouges
-(sprBatilisk1 à 3 du dossier Sprites ; « Batilisk » est le nom du pack).
+(sprBasilisk1 à 3).
 Il vole : le décalage des pieds le fait planer au-dessus de sa hitbox.
 
 Il n'a QUE des attaques à distance : il utilise donc l'IA « à distance »
 (il se tient à DISTANCE_TIR_MONSTRES du joueur et tire, sans venir au
 contact) : A_DISTANCE = True."""
 
-from config import (STATS_BASILIC, DEGATS_TIR_BASILIC, HITBOX_BASILIC, ECHELLES_BASILIC, AGRO_BASILIC,
-                    PORTEE_TIR_BASILIC, TAILLES_TIR_BASILIC, SPRITES_TIR_BASILIC, VITESSES_TIR_BASILIC,
-                    POIDS_REGARD_BASILIC,
-                    IMAGES_REGARD_BASILIC, DUREE_IMAGE_REGARD, IMAGES_COUP_REGARD, LONGUEUR_REGARD,
-                    DEMI_ANGLE_REGARD, DECALAGES_BAS_REGARD, PETRIFICATION,
-                    SON_AILES_BASILIC, VOLUME_AILES_BASILIC, IMAGE_AILES_BASILIC,
-                    SON_REGARD_BASILIC, VOLUME_REGARD_BASILIC,
-                    SON_CRACHAT_BASILIC, SON_IMPACT_CRACHAT_BASILIC, VOLUME_CRACHAT_BASILIC,
-                    SON_TOUCHE_BASILIC, VOLUME_TOUCHE_BASILIC)
+from config import (STATS_BASILIC, DEGATS_TIR_BASILIC, HITBOX_BASILIC, ECHELLES_BASILIC,
+                    AGRO_BASILIC, PORTEE_TIR_BASILIC, TAILLES_TIR_BASILIC, SPRITES_TIR_BASILIC,
+                    VITESSES_TIR_BASILIC, POIDS_REGARD_BASILIC, IMAGES_REGARD_BASILIC,
+                    DUREE_IMAGE_REGARD, IMAGES_COUP_REGARD, LONGUEUR_REGARD, DEMI_ANGLE_REGARD,
+                    DECALAGES_BAS_REGARD, PETRIFICATION, SON_AILES_BASILIC, IMAGE_AILES_BASILIC,
+                    SON_REGARD_BASILIC, SON_CRACHAT_BASILIC, SON_IMPACT_CRACHAT_BASILIC,
+                    SON_TOUCHE_BASILIC)
 from jeu.entites.attaques import AttaqueContact, Variantes, Zone
 from jeu.entites.monstres.monstre import Monstre, assembler_attaques, tirs_par_type
 
@@ -32,7 +30,7 @@ def regard(direction, angle):
                                   Zone("cone", (LONGUEUR_REGARD, DEMI_ANGLE_REGARD), angle=angle)),),
                           effet=lambda attaquant, cible: cible.petrifier(PETRIFICATION, attaquant),
                           a_distance=True, decalage_bas=DECALAGES_BAS_REGARD[direction],
-                          son=SON_REGARD_BASILIC, volume=VOLUME_REGARD_BASILIC)   # le « scanner »
+                          son=SON_REGARD_BASILIC)   # le « scanner »
 
 
 class Basilic(Monstre):
@@ -45,18 +43,16 @@ class Basilic(Monstre):
     AGRO = AGRO_BASILIC
     # Battement d'ailes à chaque tour de son animation de marche (voir Monstre.animer).
     SON_MARCHE = SON_AILES_BASILIC
-    VOLUME_MARCHE = VOLUME_AILES_BASILIC
     IMAGE_SON_MARCHE = IMAGE_AILES_BASILIC
     SON_TOUCHE = SON_TOUCHE_BASILIC            # cri quand il est touché (même son pour les 3 types)
-    VOLUME_TOUCHE = VOLUME_TOUCHE_BASILIC
 
     # Tir : tous les types.
     TIRS = tirs_par_type("basilic", STATS, nombre_sprites=SPRITES_TIR_BASILIC,
                          portee=PORTEE_TIR_BASILIC, taille=TAILLES_TIR_BASILIC,
                          vitesse=VITESSES_TIR_BASILIC, degats=DEGATS_TIR_BASILIC,
                          # crachat acide : son du départ et de l'impact (sur le joueur), un seul volume
-                         son=SON_CRACHAT_BASILIC, volume=VOLUME_CRACHAT_BASILIC,
-                         son_impact=SON_IMPACT_CRACHAT_BASILIC, volume_impact=VOLUME_CRACHAT_BASILIC)
+                         son=SON_CRACHAT_BASILIC,
+                         son_impact=SON_IMPACT_CRACHAT_BASILIC)
 
     # Son tir seulement (aucune attaque de contact : le dictionnaire vide {}).
     # Il garde l'IA « à distance ».

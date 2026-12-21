@@ -39,7 +39,8 @@ import random
 
 import pygame
 
-from config import (FONDU_SON_CHARGE, TAILLE_CASE, MARGE_ABANDON, DISTANCE_SON_PLEIN, DISTANCE_SON_BORD, POIDS_SON_BORD,
+from config import (PV_PAR_DIFFICULTE, PV_PAR_ETAGE, ETAGES_PAR_DEGAT, ETAGES_PAR_DEFENSE,
+                    FONDU_SON_CHARGE, TAILLE_CASE, MARGE_ABANDON,
                     DUREE_IMAGE_ANIMATION,
                     ECART_MIN_TIR, DISTANCE_TIR_MONSTRES, TOLERANCE_PLACEMENT,
                     DISTANCES_TIR_REPLI, FACTEUR_VITESSE_RECUL, IMMOBILISATION_TOUCHE,
@@ -47,7 +48,7 @@ from config import (FONDU_SON_CHARGE, TAILLE_CASE, MARGE_ABANDON, DISTANCE_SON_P
                     DUREE_LUEUR_RENFORT, PERIODE_LUEUR_RENFORT, COULEUR_RENFORT,
                     COULEUR_PARALYSIE, PART_COULEUR_PARALYSIE,
                     NB_ECLAIRS_PARALYSIE, PERIODE_ECLAIRS_PARALYSIE,
-                    APPROCHE_FACE, POIDS_ALIGNEMENT, DUREE_IMAGE_MORT, ECHELLE_PROJECTILES, PORTEE_MONSTRES,
+                    APPROCHE_FACE, POIDS_ALIGNEMENT, DETOUR_PLACE_BIAIS, GARDER_PLACE, MARGE_MURS, DUREE_IMAGE_MORT, ECHELLE_PROJECTILES, PORTEE_MONSTRES,
                     BARRE_VIE_MONSTRES, MARGE_BARRE_VIE, COULEUR_BARRE_VIE)
 from jeu import sons
 from jeu.entites.attaques import AttaqueContact, AttaqueZone, Variantes, coups_autour
@@ -58,6 +59,10 @@ from jeu.entites.ricochet import dessiner_arc
 from jeu.entites.zone import SpriteAuSol
 from jeu.images import agrandir, miroir
 from jeu.niveau.grille import VOISINES_8, case_du_point, centre_case, prochaine_case
+
+# Places autour du joueur où un monstre au contact vient frapper (voir
+# places_autour) : (dx, dy) = de quel côté du joueur.
+PLACES = {"gauche": (-1, 0), "droite": (1, 0), "haut": (0, -1), "bas": (0, 1)}
 
 # Les 8 directions de tir, de 45° en 45°, rangées par angle (0° = vers la
 # droite, 90° = vers le BAS car l'axe Y de l'écran descend).
@@ -162,20 +167,27 @@ class Monstre(Personnage):
                         # en général assembler_attaques(contacts, TIRS)
     A_DISTANCE = False  # True : monstre « à distance » (IA à distance, et
                         # catégorie « à distance » du tirage des apparitions)
-    # Bruit de déplacement (ailes du basilic) : fichier .wav, tuple de variantes, ou
-    # None (silence). Joué quand l'animation de marche ARRIVE sur l'image
+    # Bruit de déplacement (ailes du basilic) : un Son de config.py, ou None
+    # (silence). Joué quand l'animation de marche ARRIVE sur l'image
     # IMAGE_SON_MARCHE, donc une fois par tour d'animation (voir animer).
     # IMAGE_SON_MARCHE peut aussi être un tuple d'images (le squelette pose
     # un pied aux images 0 et 2) : le son part à chacune.
     SON_MARCHE = None
-    VOLUME_MARCHE = 1.0
     IMAGE_SON_MARCHE = 0
     # Son quand il est touché par le joueur (voir recevoir_degats), ou None.
     SON_TOUCHE = None
-    VOLUME_TOUCHE = 1.0
+    # Difficulté de la partie, D (-1 à 2) : écrite par Jeu.nouvelle_partie avant
+    # la création des étages, et lue par chaque monstre à sa création (__init__).
+    # Elle est la même pour tous les monstres : un attribut de la CLASSE suffit.
+    difficulte = 0
+    # E du mode Ascension illimitée (0 au 1er étage, + 1 à chaque étage ; toujours
+    # 0 en Conquête du donjon) : écrit par l'Etage juste avant de créer ses monstres.
+    e = 0
+    # Volume de tous les sons des monstres (× ce nombre) : 1 en jouant ; baissé
+    # quand le joueur meurt (ATTENUATION_MONSTRES_MORT, écrit par Jeu).
+    attenuation = 1.0
     SON_MORT = None     # son joué quand il meurt (au début de sa dépouille) ; None = pas de son
-    VOLUME_MORT = 1.0
-    # Ces quatre sons peuvent être communs à l'espèce (une valeur) ou propres à
+    # Ces sons peuvent être communs à l'espèce (une valeur) ou propres à
     # chaque type (un dictionnaire {type: valeur}, comme les slimes) : voir __init__.
 
     def __init__(self, centre, images, puissance):
@@ -193,9 +205,7 @@ class Monstre(Personnage):
         # changeant de phase, et doit repartir de la fiche, pas de l'ancien type.
         espece = type(self)
         self.SON_MARCHE = par_type(espece.SON_MARCHE, puissance)
-        self.VOLUME_MARCHE = par_type(espece.VOLUME_MARCHE, puissance)
         self.SON_TOUCHE = par_type(espece.SON_TOUCHE, puissance)
-        self.VOLUME_TOUCHE = par_type(espece.VOLUME_TOUCHE, puissance)
         # Image(s) de la marche où joue SON_MARCHE : toujours un tuple (une seule
         # image est mise dans un tuple d'un élément), pour que animer n'ait qu'un cas.
         images_son = espece.IMAGE_SON_MARCHE
@@ -203,17 +213,31 @@ class Monstre(Personnage):
         # Dégâts propres (ajoutés à ceux de chaque attaque) et rythme (s entre
         # deux attaques) : voir config.py.
         pv, defense, self.degats, vitesse, self.rythme = self.STATS[puissance]
+        # Difficulté D (voir config.DIFFICULTES) et étage E (mode Ascension, voir
+        # config.MODES) : PV + PV_PAR_DIFFICULTE × D + PV_PAR_ETAGE × E (au moins 1),
+        # défense + D + E // ETAGES_PAR_DEFENSE, dégâts propres + D + E // ETAGES_PAR_DEGAT
+        # (// : division arrondie à l'inférieur).
+        # Le dragon repasse ici en phase 2 : il repart de sa fiche, D et E ne
+        # sont donc jamais comptés deux fois.
+        d, e = Monstre.difficulte, Monstre.e
+        pv = max(1, pv + PV_PAR_DIFFICULTE * d + PV_PAR_ETAGE * e)
+        defense += d + e // ETAGES_PAR_DEFENSE
+        self.degats += d + e // ETAGES_PAR_DEGAT
+        # Dégâts propres de départ (avant les renforts des mages) : le soutien
+        # du mage s'en sert pour son plafond (voir mage.renforcer).
+        self.degats_depart = self.degats
         self.echelle = self.ECHELLES[puissance]
         # La hitbox grandit avec l'échelle (en pixels entiers).
         largeur = round(self.HITBOX[0] * self.echelle)
         hauteur = round(self.HITBOX[1] * self.echelle)
         super().__init__(centre, largeur, hauteur, vitesse, pv, defense)
-        self.distance_joueur = math.inf   # px, mise à jour à chaque image (voir volume_son) ; inf = silence
+        self.distance_joueur = math.inf   # px, mise à jour à chaque image (voir poids_son) ; inf = silence
         self.recharge = 0.0             # secondes avant de pouvoir refrapper
         self.immobile = 0.0             # secondes pendant lesquelles il reste sur place (après certains tirs, ou touché)
         self.paralyse = 0.0             # secondes pendant lesquelles il est figé (couteau-éclair, voir paralyser)
         self.lueur_renfort = 0.0        # secondes de lueur violette restantes (renforcé par un mage)
         self.en_chasse = False          # poursuit-il le joueur ?
+        self.place = None               # (nom, point) : sa place autour du joueur (voir attribuer_places)
 
         # Images de l'animation, tournées à droite, agrandies selon l'échelle,
         # et les mêmes retournées pour quand il va à gauche. On le fait une
@@ -295,7 +319,7 @@ class Monstre(Personnage):
         self.immobile = max(self.immobile, IMMOBILISATION_TOUCHE)
         self.clignotement = DUREE_CLIGNOTEMENT
         if self.SON_TOUCHE:             # son « touché » de son espèce / de son type
-            sons.jouer(self.SON_TOUCHE, self.volume_son(self.VOLUME_TOUCHE))
+            sons.jouer(self.SON_TOUCHE, self.poids_son())
 
     def mourir(self, images):
         """Sa dépouille : l'animation de mort de son type ("slime2"…), agrandie
@@ -312,7 +336,7 @@ class Monstre(Personnage):
             animation = miroir(animation)
         durees = self.DUREES_MORT or [DUREE_IMAGE_MORT] * len(animation)
         if self.SON_MORT:
-            sons.jouer(self.SON_MORT, self.volume_son(self.VOLUME_MORT))
+            sons.jouer(self.SON_MORT, self.poids_son())
         return Depouille(self.hitbox, animation, durees, self.decalage_pieds, type(self))
 
     def agrandir(self, planche):
@@ -466,7 +490,7 @@ class Monstre(Personnage):
         degats = attaque.degats + self.degats      # ceux de l'attaque + ses dégâts propres
         duree = etage.atk_en_un_point(self.sprites_zone[attaque], degats, attaque.moment,
                                       attaque.rayons, attaque.repetitions, source=self,
-                                      son=attaque.son, volume=attaque.volume,
+                                      son=attaque.son,
                                       quand_touche=attaque.quand_touche)
         if attaque.lancer and etage.joueur:
             self.commencer_contact(attaque.lancer, etage.joueur)
@@ -600,30 +624,37 @@ class Monstre(Personnage):
 
     # --- Comportement commun ---
 
+    @property
+    def gabarit(self):
+        """Nombre de cases (en largeur, en hauteur) à garder libres de chaque
+        côté de son centre pour que sa hitbox, posée au centre d'une case, ne
+        touche pas la bande de collision des murs (MARGE_MURS, 10 px).
+        Exemple, squelette de 45 × 26 px : demi-largeur 22,5 + 10 = 32,5 px ;
+        le centre d'une case (centre_case) est à 7 px de son bord (15 // 2),
+        il manque 25,5 px, soit 2 cases (de 15 px). Au moins 1 (ce qu'on
+        prenait pour tous avant).
+        Une « propriété » (@property) : on l'écrit monstre.gabarit, sans
+        parenthèses, mais elle est recalculée à chaque fois (la hitbox du
+        dragon grandit en phase 2)."""
+        def cases(demi):
+            return max(1, math.ceil((demi + MARGE_MURS - TAILLE_CASE // 2) / TAILLE_CASE))
+        return cases(self.hitbox.width / 2), cases(self.hitbox.height / 2)
+
     def cases_libres(self, etage):
-        """Cases où il peut aller : les praticables pour ceux qui marchent ;
-        pour ceux qui volent (VOLE), les cases « vues », où la lave compte
-        comme du sol (voir Etage.calculer_praticables)."""
-        return etage.vue if self.VOLE else etage.praticables
+        """Cases où il peut aller : pour ceux qui marchent, celles où son
+        corps tient (voir gabarit et Etage.praticables_pour) ; pour ceux qui
+        volent (VOLE), les cases « vues », où la lave compte comme du sol
+        (voir Etage.calculer_praticables)."""
+        return etage.vue if self.VOLE else etage.praticables_pour(self.gabarit)
 
-    def finir_attaque(self, dt, joueur, etage):
-        """Appelée à la place de mettre_a_jour quand le joueur est mort (voir
-        Jeu.jouer_mort) : il ne se déplace plus et ne commence plus d'attaque,
-        mais celle qu'il avait commencée va jusqu'au bout au lieu de se figer
-        (le dragon finit même sa transition). Sinon, il s'anime sur place.
-        Le coup peut encore « porter » sur le joueur mort : sans effet, il n'a
-        plus de PV et n'est plus dessiné."""
-        self.decompter_lueurs(dt)
-        self.mesurer_distance(joueur)
-        if self.attaque_en_cours:
-            self.avancer_contact(dt, joueur, etage)
-        else:
-            self.animer(dt, en_mouvement=self.en_chasse)
-
-    def mettre_a_jour(self, dt, etage, carte, joueur, obstacles=()):
+    def mettre_a_jour(self, dt, etage, carte, joueur, obstacles=(), attaques=True):
         """Une image de jeu pour ce monstre : décider s'il poursuit le joueur,
         se déplacer, s'animer, attaquer. `obstacles` : hitbox du joueur et
-        des autres monstres, qu'il ne traverse pas."""
+        des autres monstres, qu'il ne traverse pas.
+        attaques=False (le joueur est mort, voir Jeu.jouer_mort) : il continue
+        de bouger, mais ne commence plus d'attaque ; celle qu'il avait commencée
+        va jusqu'au bout (le dragon finit même sa transition). Le coup peut
+        encore « porter » sur le joueur mort : sans effet, il n'a plus de PV."""
         # Paralysé : tout est figé, sauf les comptes à rebours de la
         # paralysie et du clignotement rouge (un coup reçu le fait clignoter).
         if self.paralyse > 0:
@@ -653,7 +684,7 @@ class Monstre(Personnage):
         facteur = 1.0
         if self.en_chasse and self.immobile == 0:
             if self.A_DISTANCE:
-                direction = self.ia_distance(carte, joueur, case, etage)
+                direction = self.ia_distance(carte, joueur, case, etage, obstacles)
                 # Il s'éloigne du joueur si sa direction et la direction du
                 # joueur font plus de 90° : leur produit scalaire est alors
                 # négatif. Il recule moins vite, pour qu'on puisse le rattraper.
@@ -682,7 +713,8 @@ class Monstre(Personnage):
         # (collé au joueur, bloqué par un autre monstre, immobilisé après un
         # tir) : sinon il aurait l'air figé, comme si le jeu s'était bloqué.
         self.animer(dt, en_mouvement=self.en_chasse or self.immobile > 0)
-        self.attaquer(joueur, etage)
+        if attaques:
+            self.attaquer(joueur, etage)
 
     def detecter(self, distance):
         """Commence ou abandonne la poursuite selon `distance` (en pas sur la
@@ -701,29 +733,47 @@ class Monstre(Personnage):
 
     def ia_contact(self, carte, joueur, case, etage):
         """IA « contact » : il suit le chemin vers le joueur. Une fois assez
-        près (APPROCHE_FACE), il vient se placer « de face » : à gauche ou à
-        droite du joueur, sur la même ligne, plutôt qu'en biais au-dessus ou
-        en dessous. Là, le couteau du joueur (lancé droit devant) le touche.
-        Si ce n'est pas possible (mur à côté du joueur), il fait comme avant :
-        il va droit sur lui et s'arrête dès qu'il est à portée."""
+        près (APPROCHE_FACE), il va à la place autour du joueur qu'on lui a
+        donnée (attribuer_places) : de préférence « de face », à gauche ou à
+        droite du joueur, sur la même ligne (là, le couteau du joueur, lancé
+        droit devant, le touche) ; sinon au-dessus ou en dessous.
+        Sans place (toutes prises, ou murs autour du joueur), il fait comme
+        avant : il va droit sur lui et s'arrête dès qu'il est à portée."""
         centre = pygame.Vector2(self.hitbox.center)
-        if centre.distance_to(joueur.hitbox.center) <= APPROCHE_FACE:
-            point = self.point_de_face(joueur, etage)
-            if point is not None:
-                # « Entonnoir » : tant qu'il n'est pas à la hauteur du joueur,
-                # il vise un point plus loin sur le côté, d'autant plus loin
-                # que l'écart vertical est grand. Il ne peut donc pas arriver
-                # à portée en biais : il s'aligne d'abord, puis s'approche.
-                ecart_vertical = abs(centre.y - joueur.hitbox.centery)
-                sens = 1 if point.x >= joueur.hitbox.centerx else -1
-                point.x += sens * ecart_vertical
-                if ecart_vertical <= TOLERANCE_PLACEMENT and self.joueur_a_portee(joueur):
-                    return pygame.Vector2(0, 0)     # en place : aligné et à portée
+        if self.place is not None:
+            nom, place = self.place
+            # De la roche entre lui et sa place : il la contourne en suivant le
+            # chemin vers le joueur. On part du centre de sa case (et pas de sa
+            # position exacte) : sinon, au bord d'une case, la réponse changeait
+            # d'une image à l'autre et il hésitait entre les deux sans avancer.
+            depart = centre_case(case) if case is not None else centre
+            if not ligne_libre(depart, place, self.cases_libres(etage)):
+                return self.direction_vers_joueur(carte, joueur, case)
+            point = pygame.Vector2(place)
+            dx, dy = PLACES[nom]
+            # « Entonnoir » : tant qu'il n'est pas sur la ligne (ou la colonne)
+            # du joueur, il vise un point plus loin de lui, d'autant plus loin
+            # que l'écart est grand. Il ne peut donc pas arriver à portée en
+            # biais : il s'aligne d'abord, puis s'approche.
+            # On grossit aussi l'écart à corriger (POIDS_ALIGNEMENT) : il s'aligne
+            # AVANT d'arriver contre le joueur, au lieu d'y arriver en biais.
+            if dx:      # à gauche ou à droite : sur la ligne du joueur
+                ecart = abs(centre.y - joueur.hitbox.centery)
+                point.x += dx * ecart
                 vers_point = point - centre
-                # On grossit l'écart vertical : il se met sur la ligne du
-                # joueur AVANT d'arriver contre lui, au lieu d'y arriver en biais.
                 vers_point.y *= POIDS_ALIGNEMENT
-                return vers_point
+            else:       # au-dessus ou en dessous : sur sa colonne
+                ecart = abs(centre.x - joueur.hitbox.centerx)
+                point.y += dy * ecart
+                vers_point = point - centre
+                vers_point.x *= POIDS_ALIGNEMENT
+            if ecart <= TOLERANCE_PLACEMENT and self.joueur_a_portee(joueur):
+                return pygame.Vector2(0, 0)     # en place : aligné et à portée
+            if not self.pas_libre(vers_point, etage):
+                # L'entonnoir le pousse contre la roche : il va droit à sa
+                # place (le chemin en ligne droite vient d'être vérifié).
+                return place - centre
+            return vers_point
         if self.joueur_a_portee(joueur):
             return pygame.Vector2(0, 0)
         # Ceux qui volent (le dragon) vont droit sur le joueur quand rien de
@@ -735,37 +785,47 @@ class Monstre(Personnage):
             return pygame.Vector2(joueur.hitbox.center) - centre
         return self.direction_vers_joueur(carte, joueur, case)
 
-    def peut_aller(self, point, libres):
-        """Vrai si `point` est sur une case de `libres` (pas dans la roche) et
-        que le chemin en ligne droite jusqu'à lui est libre."""
-        return case_du_point(*point) in libres and ligne_libre(self.hitbox.center, point, libres)
+    def pas_libre(self, direction, etage):
+        """Vrai si un petit pas (un tiers de case) dans `direction` ne le fait
+        pas toucher un mur."""
+        pas = direction.normalize() * (TAILLE_CASE / 3)
+        return self.sans_mur(self.hitbox.move(pas.x, pas.y), etage)
+
+    def hitbox_sur(self, point):
+        """Une copie de sa hitbox, posée avec son centre sur `point`."""
+        zone = self.hitbox.copy()
+        zone.center = point
+        return zone
 
     def sans_mur(self, zone, etage):
         """Vrai si le rectangle `zone` ne touche aucun mur (ni la lave, pour
-        ceux qui marchent). peut_aller ne regarde que la case d'un point :
+        ceux qui marchent). Regarder la seule case d'un point ne suffit pas :
         pour un gros monstre, le centre peut être libre et le corps dans la
         roche."""
         return not any(zone.colliderect(m) for m in etage.murs_autour(zone, lave=not self.VOLE))
 
-    def point_de_face(self, joueur, etage):
-        """Point où se placer pour frapper le joueur de face : même hauteur
-        que lui, à côté, juste assez près pour être à portée (les deux
-        demi-largeurs + la moitié de la portée de sa prochaine attaque de
-        contact). On essaie d'abord le côté où
-        se trouve déjà le monstre, puis l'autre. None si aucun ne convient
-        (dans la roche, ou mur sur le chemin)."""
-        ecart = (self.hitbox.width + joueur.hitbox.width) / 2 + self.portee_contact / 2
-        cote = 1 if self.hitbox.centerx >= joueur.hitbox.centerx else -1
+    def places_autour(self, joueur, etage):
+        """Les places d'où il peut frapper le joueur (PLACES) : à sa gauche et
+        à sa droite, sur sa ligne ; au-dessus et en dessous, sur sa colonne.
+        Juste assez près pour être à portée : les deux demi-tailles + la
+        moitié de la portée de sa prochaine attaque de contact. On ne garde
+        que celles où son corps tient (case de ses cases libres, corps hors
+        des murs). On ne regarde PAS s'il peut y aller en ligne droite : ça
+        dépend de sa position au pixel près, et sa place changeait alors
+        d'une image à l'autre ; s'il y a de la roche entre eux, il la
+        contourne (voir ia_contact). Renvoie une liste de (nom, point)."""
+        ecart_x = (self.hitbox.width + joueur.hitbox.width) / 2 + self.portee_contact / 2
+        ecart_y = (self.hitbox.height + joueur.hitbox.height) / 2 + self.portee_contact / 2
+        centre_joueur = pygame.Vector2(joueur.hitbox.center)
         libres = self.cases_libres(etage)
-        for sens in (cote, -cote):
-            point = pygame.Vector2(joueur.hitbox.centerx + sens * ecart, joueur.hitbox.centery)
-            zone = self.hitbox.copy()
-            zone.center = point             # sa hitbox, posée sur ce point
-            if self.peut_aller(point, libres) and self.sans_mur(zone, etage):
-                return point
-        return None
+        places = []
+        for nom, (dx, dy) in PLACES.items():
+            point = centre_joueur + pygame.Vector2(dx * ecart_x, dy * ecart_y)
+            if case_du_point(*point) in libres and self.sans_mur(self.hitbox_sur(point), etage):
+                places.append((nom, point))
+        return places
 
-    def ia_distance(self, carte, joueur, case, etage):
+    def ia_distance(self, carte, joueur, case, etage, obstacles=()):
         """IA « à distance » : il va se placer sur un « point de tir », à
         DISTANCE_TIR_MONSTRES du joueur, dans un des 8 axes de tir, et
         attend là que sa recharge finisse (attaquer() tire tout seul).
@@ -776,7 +836,10 @@ class Monstre(Personnage):
 
         On essaie les 8 axes, du plus proche de lui au plus éloigné (il
         prend le point de tir de SON côté du joueur, pas celui d'en face).
-        On garde le premier qui convient (voir point_de_tir_valable).
+        On garde le premier qui convient (voir point_de_tir_valable). Un
+        point déjà occupé par un autre monstre (`obstacles`) ne convient pas :
+        sinon, deux monstres qui visaient le même point se collaient l'un à
+        l'autre et le second ne pouvait jamais tirer.
         Si aucun point à 200 px ne convient (couloir trop court, par
         exemple), on recommence plus près : DISTANCES_TIR_REPLI.
         Si rien ne convient du tout (joueur collé à un mur…) :
@@ -794,7 +857,7 @@ class Monstre(Personnage):
         for distance in (DISTANCE_TIR_MONSTRES, *DISTANCES_TIR_REPLI):
             for axe in axes:
                 point = centre_joueur + axe * distance
-                if self.point_de_tir_valable(point, axe, joueur, etage):
+                if self.point_de_tir_valable(point, axe, joueur, etage, obstacles):
                     vers_point = point - centre
                     if vers_point.length() <= TOLERANCE_PLACEMENT:
                         return pygame.Vector2(0, 0)     # il y est : il ne bouge plus
@@ -803,15 +866,19 @@ class Monstre(Personnage):
             return self.direction_de_fuite(carte, centre_joueur, case)
         return self.direction_vers_joueur(carte, joueur, case)
 
-    def point_de_tir_valable(self, point, axe, joueur, etage):
-        """Vrai si le monstre peut aller au `point` (peut_aller : pas dans la
-        roche, chemin en ligne droite libre) et si, de là, un tir dans l'axe
+    def point_de_tir_valable(self, point, axe, joueur, etage, obstacles=()):
+        """Vrai si le monstre peut aller au `point` (sur une de ses cases
+        libres, chemin en ligne droite libre), si aucun des `obstacles` (les
+        autres monstres) n'y est déjà, et si, de là, un tir dans l'axe
         toucherait le joueur (même test que pour un vrai tir :
         trajectoire_touche, avec sa 1re attaque). Ce dernier test est le plus
         coûteux : on ne le fait que si le point est accessible."""
         libres = self.cases_libres(etage)
-        if not self.peut_aller(point, libres):
+        if case_du_point(*point) not in libres or not ligne_libre(self.hitbox.center, point, libres):
             return False
+        zone = self.hitbox_sur(point)
+        if any(zone.colliderect(obstacle) for obstacle in obstacles):
+            return False                    # un autre monstre y est déjà
         if not self.attaques_distance:
             # Que des attaques au sol (mage 1) : pas de trajectoire à tester,
             # il suffit de voir le joueur depuis ce point.
@@ -841,8 +908,12 @@ class Monstre(Personnage):
 
         En général, c'est celle sous son centre. Mais en glissant le long
         d'un mur, il peut se retrouver sur une case trop proche de la roche,
-        absente de la carte : on prend alors la case de la carte la plus
-        proche du joueur parmi celles qui l'entourent (rayon de 2 cases).
+        absente de la carte : on prend alors, parmi celles qui l'entourent
+        (rayon de 2 cases), la case de la carte la plus proche de LUI (à
+        égalité, la plus proche du joueur). Il y revient en ligne droite.
+        (Avant, on prenait la plus proche du joueur : près d'un coin, elle
+        était souvent derrière la roche, et il poussait contre le coin sans
+        fin.)
         Renvoie None si aucune n'est sur la carte.
         """
         x, y = case_du_point(*self.hitbox.center)
@@ -850,7 +921,9 @@ class Monstre(Personnage):
             return (x, y)
         autour = [(x + dx, y + dy) for dy in range(-2, 3) for dx in range(-2, 3)
                   if (x + dx, y + dy) in carte]
-        return min(autour, key=carte.get) if autour else None
+        centre = pygame.Vector2(self.hitbox.center)
+        return min(autour, key=lambda c: (centre.distance_to(centre_case(c)), carte[c]),
+                   default=None)
 
     def direction_vers_joueur(self, carte, joueur, case):
         """Direction à suivre : vers la case voisine la plus proche du joueur
@@ -872,15 +945,12 @@ class Monstre(Personnage):
         ne convient pas : elle s'arrête à l'abandon de la poursuite, ≈ 700 px.)"""
         self.distance_joueur = pygame.Vector2(self.hitbox.center).distance_to(joueur.hitbox.center)
 
-    def volume_son(self, volume):
-        """`volume` (réglé dans config.py) × un poids selon sa distance au joueur :
-        1 jusqu'à DISTANCE_SON_PLEIN, puis une baisse régulière qui vaut
-        POIDS_SON_BORD à DISTANCE_SON_BORD (le bord de la vue), et continue
-        au-delà sans descendre sous 0 (max). Exemple : à mi-chemin entre 50 et
-        860 px (455 px), poids 0,75."""
-        trajet = (self.distance_joueur - DISTANCE_SON_PLEIN) / (DISTANCE_SON_BORD - DISTANCE_SON_PLEIN)
-        poids = 1.0 if trajet <= 0 else max(0.0, 1 - (1 - POIDS_SON_BORD) * trajet)
-        return volume * poids
+    def poids_son(self):
+        """Nombre par lequel multiplier le volume de ses sons (réglé dans
+        config.py) : un poids selon sa distance au joueur (sons.poids_distance :
+        1 tout près, 0,5 au bord de la vue) × Monstre.attenuation (baissé après
+        la mort du joueur)."""
+        return sons.poids_distance(self.distance_joueur) * Monstre.attenuation
 
     def animer(self, dt, en_mouvement):
         """Fait défiler les images quand le monstre bouge ; à l'arrêt, il
@@ -892,7 +962,7 @@ class Monstre(Personnage):
             # Bruit de déplacement : seulement au moment où l'on ARRIVE sur
             # l'image choisie (le coup d'aile), pas à chaque image du jeu.
             if self.SON_MARCHE and self.image_courante in self.images_son_marche:
-                sons.jouer(self.SON_MARCHE, self.volume_son(self.VOLUME_MARCHE))
+                sons.jouer(self.SON_MARCHE, self.poids_son())
 
     def dessiner(self, surface):
         """L'image est posée sur la hitbox, centrée, le bas du dessin sur le
@@ -985,6 +1055,54 @@ def ligne_libre(depart, arrivee, libres, pas=TAILLE_CASE / 3):
     # lerp : depart.lerp(arrivee, 0.5) est le milieu du segment.
     return all(case_du_point(*depart.lerp(arrivee, i / nombre)) in libres
                for i in range(1, nombre + 1))
+
+
+def attribuer_places(monstres, joueur, etage):
+    """Répartit les places autour du joueur (Monstre.places_autour) entre les
+    monstres au contact proches de lui (APPROCHE_FACE) : une place par
+    monstre, un monstre par place. Appelée à chaque image, avant de les
+    déplacer.
+
+    Pourquoi : avant, chacun visait la place de SON côté du joueur. Ceux qui
+    arrivaient du même côté visaient le même point : le deuxième se collait
+    au premier et poussait sans fin, même quand l'autre côté était libre
+    (la « file d'attente »).
+
+    Méthode « gloutonne » : on range toutes les paires (monstre, place) de la
+    moins chère à la plus chère, et on les accepte dans cet ordre, sauf si le
+    monstre ou la place est déjà servi. Coût = distance jusqu'à la place,
+    + DETOUR_PLACE_BIAIS pour au-dessus et en dessous : les places de face
+    (gauche, droite) restent prioritaires ; - GARDER_PLACE pour la place
+    qu'il visait déjà. Sans ce bonus, un monstre entre deux places presque
+    aussi proches (ou dont le chemin frôle un coin de roche à 1 px près)
+    changeait d'avis à chaque image et ne bougeait plus.
+    Un monstre sans place (toutes prises) suit le chemin et frappe s'il est
+    à portée, comme avant."""
+    paires = []
+    for monstre in monstres:
+        ancienne = monstre.place[0] if monstre.place else None
+        monstre.place = None
+        if monstre.A_DISTANCE or not monstre.en_chasse:
+            continue
+        centre = pygame.Vector2(monstre.hitbox.center)
+        if centre.distance_to(joueur.hitbox.center) > APPROCHE_FACE:
+            continue
+        for nom, point in monstre.places_autour(joueur, etage):
+            cout = centre.distance_to(point)
+            if PLACES[nom][1]:              # au-dessus ou en dessous
+                cout += DETOUR_PLACE_BIAIS
+            if nom == ancienne:
+                cout -= GARDER_PLACE
+            paires.append((cout, nom, point, monstre))
+    # On trie sur le coût seul (key) : deux monstres ne se comparent pas.
+    paires.sort(key=lambda paire: paire[0])
+    servis, prises = set(), set()
+    for cout, nom, point, monstre in paires:
+        if monstre in servis or nom in prises:
+            continue
+        monstre.place = (nom, point)
+        servis.add(monstre)
+        prises.add(nom)
 
 
 def separer_monstres(monstres, etage):

@@ -28,37 +28,28 @@ Il garde l'IA « contact »."""
 
 from dataclasses import replace
 
-from config import (STATS_DRAGON, HITBOX_DRAGON, ECHELLES_DRAGON, AGRO_DRAGON,
-                    PORTEE_TIR_DRAGON, TAILLES_TIR_DRAGON, SPRITES_TIR_DRAGON, VITESSES_TIR_DRAGON,
+from config import (STATS_DRAGON, HITBOX_DRAGON, ECHELLES_DRAGON, AGRO_DRAGON, PORTEE_TIR_DRAGON,
+                    TAILLES_TIR_DRAGON, SPRITES_TIR_DRAGON, VITESSES_TIR_DRAGON,
                     IMAGE_COUP_COMBUSTION_DRAGON, PORTEE_COMBUSTION_DRAGON, POIDS_COMBUSTION_DRAGON,
                     IMAGE_COUP_ONDE_DRAGON, PORTEE_ONDE_DRAGON, POIDS_ONDE_DRAGON, POIDS_TIR_DRAGON,
                     POIDS_TRAINEE_DRAGON, SPRITES_TRAINEE_DRAGON, PORTEE_TRAINEE_DRAGON,
                     TAILLE_TRAINEE_DRAGON, VITESSE_TRAINEE_DRAGON, ESPACEMENT_TRAINEE_DRAGON,
                     IMMOBILISATION_TRAINEE_DRAGON, DUREES_MORT_DRAGON, BARRE_VIE_DRAGON,
                     DEGATS_ONDE_DRAGON, DEGATS_COMBUSTION_DRAGON, DEGATS_TIR_DRAGON,
-                    DEGATS_TRAINEE_DRAGON,
-                    SEUIL_PHASE2_DRAGON, SOIN_PHASE2_DRAGON, DUREES_TRANSITION_DRAGON,
-                    DECALAGE_BAS_TRANSITION_DRAGON,
-                    DEGATS_ONDE_DRAGON2, PORTEE_ONDE_DRAGON2, IMAGE_COUP_ONDE_DRAGON2, POIDS_ONDE_DRAGON2,
-                    DEGATS_EXPLOSION_DRAGON2, PORTEE_EXPLOSION_DRAGON2, IMAGE_COUP_EXPLOSION_DRAGON2,
-                    DUREES_EXPLOSION_DRAGON2, POIDS_EXPLOSION_DRAGON2,
+                    DEGATS_TRAINEE_DRAGON, SEUIL_PHASE2_DRAGON, SOIN_PHASE2_DRAGON,
+                    DUREES_TRANSITION_DRAGON, DECALAGE_BAS_TRANSITION_DRAGON, DEGATS_ONDE_DRAGON2,
+                    PORTEE_ONDE_DRAGON2, IMAGE_COUP_ONDE_DRAGON2, POIDS_ONDE_DRAGON2,
+                    DEGATS_EXPLOSION_DRAGON2, PORTEE_EXPLOSION_DRAGON2,
+                    IMAGE_COUP_EXPLOSION_DRAGON2, DUREES_EXPLOSION_DRAGON2, POIDS_EXPLOSION_DRAGON2,
                     SEQUENCE_COLONNE_DRAGON2, MOMENT_COLONNE_DRAGON2, IMAGES_DESSUS_COLONNE_DRAGON2,
                     RAYONS_COLONNE_DRAGON2, CENTRE_COLONNE_DRAGON2, DEGATS_COLONNE_DRAGON2,
-                    REPETITIONS_COLONNE_DRAGON2, PORTEE_COLONNE_DRAGON2,
-                    POIDS_COLONNE_DRAGON2,
+                    REPETITIONS_COLONNE_DRAGON2, PORTEE_COLONNE_DRAGON2, POIDS_COLONNE_DRAGON2,
                     DEGATS_TRAINEE_DRAGON2, SPRITES_TRAINEE_DRAGON2, POIDS_TRAINEE_DRAGON2,
-                    SONS_VOL_DRAGON, IMAGE_SON_VOL_DRAGON, VOLUME_VOL_DRAGON,
-                    SON_RUGISSEMENT_DRAGON, VOLUME_RUGISSEMENT_DRAGON, SEQUENCE_RUGISSEMENT_DRAGON,
-                    SON_AILES_DRAGON, VOLUME_AILES_DRAGON,
-                    SON_TRAINEE_DRAGON, VOLUME_TRAINEE_DRAGON, FONDU_TRAINEE_DRAGON,
-                    SON_COLONNE_DRAGON2, VOLUME_COLONNE_DRAGON,
-                    SON_BOULE_DRAGON, VOLUME_BOULE_DRAGON, FONDU_BOULE_DRAGON,
-                    SON_TOUCHE_DRAGON, VOLUME_TOUCHE_DRAGON,
-                    SON_COMBUSTION_DRAGON, VOLUME_COMBUSTION_DRAGON,
-                    SON_EXPLOSION_DRAGON2, VOLUME_EXPLOSION_DRAGON,
-                    SON_TRANSITION_DRAGON, VOLUME_TRANSITION_DRAGON,
-                    SON_RUGISSEMENT_DRAGON2, VOLUME_RUGISSEMENT_DRAGON2,
-                    SON_MORT_DRAGON, VOLUME_MORT_DRAGON)
+                    SONS_VOL_DRAGON, IMAGE_SON_VOL_DRAGON, SON_RUGISSEMENT_DRAGON,
+                    SEQUENCE_RUGISSEMENT_DRAGON, SON_AILES_DRAGON, SON_TRAINEE_DRAGON,
+                    FONDU_TRAINEE_DRAGON, SON_COLONNE_DRAGON2, SON_BOULE_DRAGON, FONDU_BOULE_DRAGON,
+                    SON_TOUCHE_DRAGON, SON_COMBUSTION_DRAGON, SON_EXPLOSION_DRAGON2,
+                    SON_TRANSITION_DRAGON, SON_RUGISSEMENT_DRAGON2, SON_MORT_DRAGON)
 from jeu.entites.attaques import AttaqueContact, AttaqueZone, coups_autour
 from jeu.entites.brulure import bruler, bruler_au_tir
 from jeu.entites.monstres.monstre import Monstre, tirs_par_type
@@ -86,11 +77,8 @@ class Dragon(Monstre):
     # (ailes rabattues). Un jeu de sons par phase ({1: …, 2: …}) : Monstre.__init__
     # prend celui de sa phase, et le reprend en devenant le Dragon2.
     SON_MARCHE = SONS_VOL_DRAGON
-    VOLUME_MARCHE = VOLUME_VOL_DRAGON
     SON_TOUCHE = SON_TOUCHE_DRAGON          # la lame entaille (même son pour les deux phases)
-    VOLUME_TOUCHE = VOLUME_TOUCHE_DRAGON
     SON_MORT = SON_MORT_DRAGON              # il ne meurt qu'en phase 2 : explosion finale et échos de la salle
-    VOLUME_MORT = VOLUME_MORT_DRAGON
     IMAGE_SON_MARCHE = IMAGE_SON_VOL_DRAGON
 
     # ------------------------------------------------------------ phase 1
@@ -103,7 +91,7 @@ class Dragon(Monstre):
                          vitesse=VITESSES_TIR_DRAGON, poids=POIDS_TIR_DRAGON,
                          degats=DEGATS_TIR_DRAGON,
                          # son du vol, coupé en fondu si elle touche ; pas de son d'impact
-                         son=SON_BOULE_DRAGON, volume=VOLUME_BOULE_DRAGON,
+                         son=SON_BOULE_DRAGON,
                          couper_son=True, fondu_son=FONDU_BOULE_DRAGON)
 
     # Traînée de flammes, sur le modèle du laser du gros fantôme. La tête
@@ -126,7 +114,7 @@ class Dragon(Monstre):
                               poids=POIDS_TRAINEE_DRAGON, orientable=False,
                               degats=DEGATS_TRAINEE_DRAGON,
                               # ronflement des flammes, coupé en fondu si la tête touche
-                              son=SON_TRAINEE_DRAGON[1], volume=VOLUME_TRAINEE_DRAGON,
+                              son=SON_TRAINEE_DRAGON[1],
                               couper_son=True, fondu_son=FONDU_TRAINEE_DRAGON[1])
 
     # Ses deux attaques au contact, chacune avec SA portée (c'est aussi la
@@ -136,10 +124,10 @@ class Dragon(Monstre):
     COMBUSTION = AttaqueContact("dragon1", coups=coups_autour((IMAGE_COUP_COMBUSTION_DRAGON,),
                                                               PORTEE_COMBUSTION_DRAGON),
                                 poids=POIDS_COMBUSTION_DRAGON, degats=DEGATS_COMBUSTION_DRAGON,
-                                son=SON_COMBUSTION_DRAGON, volume=VOLUME_COMBUSTION_DRAGON)
+                                son=SON_COMBUSTION_DRAGON)
     ONDE = AttaqueContact("dragon_onde1", coups=coups_autour((IMAGE_COUP_ONDE_DRAGON,), PORTEE_ONDE_DRAGON),
                           poids=POIDS_ONDE_DRAGON, degats=DEGATS_ONDE_DRAGON,
-                          son=SON_AILES_DRAGON[1], volume=VOLUME_AILES_DRAGON)
+                          son=SON_AILES_DRAGON[1])
 
     # Transition vers la phase 2 : une AttaqueContact sans coup (animation
     # seule), qu'il ne choisit jamais lui-même (elle n'est pas dans
@@ -149,7 +137,7 @@ class Dragon(Monstre):
     # La flaque déborde sous ses pattes : l'image descend de decalage_bas px.
     TRANSITION = AttaqueContact("dragon_transition1", durees=DUREES_TRANSITION_DRAGON,
                                 decalage_bas=DECALAGE_BAS_TRANSITION_DRAGON,
-                                son=SON_TRANSITION_DRAGON, volume=VOLUME_TRANSITION_DRAGON)
+                                son=SON_TRANSITION_DRAGON)
 
     # Rugissement : comme la transition, une animation sans coup qu'il ne
     # choisit jamais lui-même ; c'est attaquer (plus bas) qui la lance, une
@@ -159,11 +147,11 @@ class Dragon(Monstre):
     # (les ondes repartent plusieurs fois, tant que le cri dure).
     RUGISSEMENT = AttaqueContact("dragon_rugissement1",
                                  durees=tuple(duree for _, duree in SEQUENCE_RUGISSEMENT_DRAGON),
-                                 son=SON_RUGISSEMENT_DRAGON, volume=VOLUME_RUGISSEMENT_DRAGON)
+                                 son=SON_RUGISSEMENT_DRAGON)
     # Rugissement de la phase 2 : même ordre d'images, planche et son de la
     # phase 2 ; c'est devenir_phase2 qui le lance, juste après la transition.
     RUGISSEMENT2 = replace(RUGISSEMENT, animation="dragon_rugissement2",
-                           son=SON_RUGISSEMENT_DRAGON2, volume=VOLUME_RUGISSEMENT_DRAGON2)
+                           son=SON_RUGISSEMENT_DRAGON2)
 
     # ------------------------------------------------------------ phase 2
 
@@ -176,7 +164,7 @@ class Dragon(Monstre):
                           portee=PORTEE_COLONNE_DRAGON2, poids=POIDS_COLONNE_DRAGON2,
                           degats=DEGATS_COLONNE_DRAGON2, repetitions=REPETITIONS_COLONNE_DRAGON2,
                           # bouillonnement puis éruption, joué à l'apparition de CHAQUE colonne
-                          son=SON_COLONNE_DRAGON2, volume=VOLUME_COLONNE_DRAGON,
+                          son=SON_COLONNE_DRAGON2,
                           quand_touche=bruler_au_tir)
 
     # Grande traînée : 16 sprites au lieu de 10, le reste comme en phase 1
@@ -198,11 +186,11 @@ class Dragon(Monstre):
                                                              PORTEE_EXPLOSION_DRAGON2),
                                durees=DUREES_EXPLOSION_DRAGON2,
                                poids=POIDS_EXPLOSION_DRAGON2, degats=DEGATS_EXPLOSION_DRAGON2,
-                               son=SON_EXPLOSION_DRAGON2, volume=VOLUME_EXPLOSION_DRAGON, effet=bruler)
+                               son=SON_EXPLOSION_DRAGON2, effet=bruler)
     GRAND_BATTEMENT = AttaqueContact("dragon_onde2",
                                      coups=coups_autour((IMAGE_COUP_ONDE_DRAGON2,), PORTEE_ONDE_DRAGON2),
                                      poids=POIDS_ONDE_DRAGON2, degats=DEGATS_ONDE_DRAGON2,
-                                     son=SON_AILES_DRAGON[2], volume=VOLUME_AILES_DRAGON, effet=bruler)
+                                     son=SON_AILES_DRAGON[2], effet=bruler)
 
     # Toutes ses attaques, par phase (= par type). On écrit la table
     # directement, sans passer par assembler_attaques.

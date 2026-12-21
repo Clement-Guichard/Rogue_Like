@@ -1,5 +1,7 @@
 """Constantes du jeu, regroupées ici pour être modifiées à un seul endroit."""
 
+from typing import NamedTuple
+
 # --- Fenêtre et grille ---
 # En fenêtre, la fenêtre occupe PART_ECRAN_LARGEUR de la largeur de l'écran du
 # joueur et PART_ECRAN_HAUTEUR de sa hauteur (calculé au lancement, dans Jeu).
@@ -22,8 +24,8 @@ TAILLE_CASE = 15          # côté d'une case, en pixels, indépendant des sprit
 # Taille RÉELLE d'un étage, en pixels (multiples de TAILLE_CASE : 150 × 83
 # cases). Elle ne dépend plus de l'écran. L'étage est généré en entier dès sa
 # création ; seul l'affichage se limite à la vue.
-# La salle du dragon (dernier étage) garde la taille de la fenêtre : elle
-# s'affiche en entier, la vue ne bouge pas.
+# La salle du dragon (voir Etage.tirer_salle_dragon) a sa propre taille, LARGEUR_ARENE ×
+# HAUTEUR_ARENE (bloc « Salle du dragon » plus bas), plus petite qu'un étage.
 LARGEUR_ETAGE = 2250
 HAUTEUR_ETAGE = 1245
 
@@ -64,6 +66,12 @@ JOUEUR_INVINCIBLE = False     # True : immortel dès le début de chaque partie 
 DUREE_IMAGE_MORT_JOUEUR = 0.1 # s par image de la mort du joueur (16 images : 1,6 s)
 COULEUR_IMMORTEL = (120, 220, 255)  # texte « IMMORTEL (test) » sous les barres
 COULEUR_MORT = (200, 60, 60)  # titre de l'écran « Vous êtes mort »
+# Sons de la mort du joueur : le gémissement (KC134) part avec l'animation (image 0) ;
+# la musique de mort (KC119, 3,95 s, jouée une fois) part quand il commence à
+# s'évaporer (image IMAGE_MUSIQUE_MORT : la 3e, 0,2 s), et remplace celle de l'étage,
+# qui baisse jusqu'au silence pendant ces 0,2 s. L'écran « Vous êtes mort »
+# n'apparaît qu'à la fin de la musique ; en attendant, les monstres continuent de bouger.
+IMAGE_MUSIQUE_MORT = 2
 
 XP_MAX = 200                  # l'XP du joueur ne dépasse pas cette valeur
 # Armure du chevalier selon son XP (avec le couteau lancé assorti) :
@@ -79,7 +87,6 @@ IMAGE_CHANGEMENT_ARMURE = 2
 # Son de la transformation (version KC114 « accord qui s'ouvre », 1,4 s) : le même
 # pour les deux armures, joué au début de l'explosion ; calé sur elle (sommet du
 # son au milieu de l'image 2). Fichier : Armure_normale/DeplacementsEtActions/.
-SON_TRANSFORMATION = "TransformationArmure_KC114.wav"
 # Statistique de dégâts du joueur (comme celle des monstres), indépendante de
 # l'arme : DEGATS_BASE_JOUEUR, + 1 tous les XP_PAR_DEGAT points d'XP.
 # Un coup inflige : dégâts de l'arme + dégâts du joueur (puis − défense du monstre).
@@ -95,7 +102,7 @@ DEFENSE_PAR_ARMURE = 2
 # Hors combat : pas d'esquive (voir la course, plus bas).
 DELAI_DOUBLE_APPUI = 0.25     # s : temps maximal entre les deux appuis sur la même flèche
 DUREE_IMAGE_ESQUIVE = 0.05    # s par image : 6 images = 0,3 s
-DISTANCE_ESQUIVE = 90         # px parcourus pendant une esquive (en combat)
+DISTANCE_ESQUIVE = 135        # px parcourus pendant une esquive (en combat) ; 90 × 1,5 le 18/12
 # Part de la distance parcourue à chaque image : forte d'un coup (poussée),
 # puis elle retombe (freinage). Mêmes valeurs que pour fabriquer les planches.
 VITESSES_ESQUIVE = (0.7, 1.0, 0.85, 0.6, 0.3, 0.1)
@@ -181,7 +188,7 @@ ZONE_EPEE_BAS = 25            # px : et descend jusqu'à 25 px en dessous
 # --- Techniques au contact du joueur (A gardée ; voir jeu/entites/techniques.py) ---
 # Choisies par les touches 1 à 4 (rangée du haut ou pavé numérique). Les tirs
 # spéciaux : S gardée, choisis par les touches 5 à 8.
-# Attaques spéciales à l'épée (sprites du 30/11, Armure_normale/AtaquesContact/AtkContactSpé1..4).
+# Attaques spéciales à l'épée (sprites du 30/11, Armure_normale/AttaquesContact/AtkContactSpé1..4).
 # Chacune coûte des PM (COUTS_PM_TECHNIQUES), sans recharge. Chaque COUP (instance de dégâts) inflige DEGATS_TECHNIQUES[technique] + les
 # dégâts du joueur, comme l'épée ; un monstre est touché au plus une fois par coup.
 # Dégâts de chaque COUP, par technique (tableau de Clément, 02/12) :
@@ -211,6 +218,16 @@ ECART_SYMBOLES = 8                      # px entre deux symboles
 # Entre le groupe des attaques au contact (à gauche) et celui des tirs (à
 # droite) : un trait vertical au milieu d'un écart de ECART_GROUPES_SYMBOLES px.
 ECART_GROUPES_SYMBOLES = 30
+# Config 2 (ZQSD et souris) : la molette choisit l'attaque spéciale. Un coup
+# de molette compte pour UN cran, quelle que soit sa longueur : les crans
+# arrivés moins de DELAI_MOLETTE s après le précédent font partie du même coup.
+DELAI_MOLETTE = 0.2
+# Cadre autour de la catégorie choisie (contact ou distance) dans la bande.
+COULEUR_CADRE_CATEGORIE = (40, 200, 40)
+EPAISSEUR_CADRE_CATEGORIE = 3           # px
+# Bouton pause : rond transparent dans le coin en haut à droite de la vue.
+TAILLE_BOUTON_PAUSE = 56                # px (diamètre)
+MARGE_BOUTON_PAUSE = 14                 # px entre le bouton et les bords de la vue
 # Zones mesurées sur les planches (Claude outputs/attaques_contact_speciales/mesurer_zones.py),
 # avec la règle de l'épée : la zone suit le dessin et descend ZONE_TECHNIQUE_BAS px
 # sous les pieds (les hitbox des monstres sont à leurs pieds).
@@ -237,6 +254,7 @@ AFFICHER_ZONES_CONTACT = False
 # Un couteau lancé est un projectile, comme ceux des monstres (AttaqueDistance).
 # Il part dans la direction des flèches enfoncées, sinon du côté où il regarde.
 COUTEAUX_DEPART = 10          # couteaux en poche au début de la partie
+COUTEAUX_MAX = 99             # couteaux en poche au maximum (le surplus d'un tas est perdu)
 DEGATS_COUTEAU = 5            # dégâts de l'arme, auxquels s'ajoutent ceux du joueur (provisoire)
 PORTEE_COUTEAU = 300          # px parcourus (taille 1 et vitesse VITESSE_TIR par défaut)
 HITBOX_COUTEAU = 2            # hitbox du couteau lancé × 2 (l'image garde sa taille) : plus facile de toucher
@@ -311,6 +329,10 @@ DUREE_IMAGE_MORT = 0.1      # s par image de l'animation de mort (9 ou 10 images
 # qu'on puisse les toucher au couteau.
 APPROCHE_FACE = 150           # px (centre à centre) : en dessous, il vise le côté du joueur
 POIDS_ALIGNEMENT = 2          # il corrige l'écart vertical 2 fois plus vite que l'horizontal
+# Places autour du joueur (voir attribuer_places dans monstre.py) : gauche et droite d'abord ;
+# au-dessus et en dessous, seulement si ça ne fait pas faire plus de ce détour.
+DETOUR_PLACE_BIAIS = 100      # px ajoutés au trajet vers une place au-dessus / en dessous
+GARDER_PLACE = 50             # px retirés au trajet vers la place qu'il visait déjà (il n'hésite pas entre deux)
 
 # --- Attaques à distance (projectiles), monstres et plus tard joueur ---
 # Chaque attaque à distance est décrite par un objet AttaqueDistance
@@ -468,8 +490,8 @@ ESPACEMENT_TIR_FANTOME = 3
 IMMOBILISATION_TIR_FANTOME = {1: 0, 2: 0, 3: 1}   # type: s sur place après un tir
 POIDS_TIR_FANTOME = {1: 1, 2: 1, 3: 0.6}          # type: chance relative du tir habituel (T3 : 60 %)
 # Laser chargé du fantôme 3 (28/11) : ses trois yeux s'allument puis leurs lumières
-# fusionnent (Gost3_AtkCharge, 32 images), puis il tire un laser plus épais et plus long
-# (sprAtkGost3Charge + _2 à _12). La direction finale est choisie DELAI_VISEE_LASER_CHARGE s
+# fusionnent (Ghost3_AtkCharge, 32 images), puis il tire un laser plus épais et plus long
+# (sprAtkGhost3Charge + _2 à _12). La direction finale est choisie DELAI_VISEE_LASER_CHARGE s
 # après le début de la charge : le joueur est prévenu, mais doit esquiver au bon moment.
 POIDS_LASER_CHARGE_FANTOME = 0.4                  # 40 % (contre 0,6 pour le tir habituel)
 DEGATS_LASER_CHARGE_FANTOME = 15                  # + ses dégâts propres (0 pour le fantôme 3)
@@ -599,7 +621,7 @@ IMAGES_SCEAU_MAGE = 17
 DUREES_LANCER_MAGE = (0.10, 0.10, 0.14, 0.05, 0.12, 0.12, 0.10, 0.10)   # 0,83 s
 # Sceau de soutien (20 % de ses sorts, à la place du sceau d'attaque) : Mage<t>_Sceau.png,
 # 18 images de 232 × 124, cercle de rayon ×4 depuis le 28/11 (marche en (99, 38) : l'image
-# dépasse de 46 px sous ses pieds). Ancienne version (rayon ×2) : Sprites/Archives/Mage_Sceau_x2_28-11/.
+# dépasse de 46 px sous ses pieds).
 # À l'image 13 (envol d'étincelles), l'étage renforce les monstres de l'ellipse (Etage.buff_de_zone).
 PROBA_SOUTIEN_MAGE = 0.3      # sceau de soutien 30 %, sceau d'attaque 70 %
 IMAGES_SOUTIEN_MAGE = 18
@@ -712,6 +734,12 @@ LAVE = 3        # salle du dragon : on ne marche pas dessus, mais les tirs passe
 
 # --- Salle du dragon (dernier étage, voir jeu/niveau/arene.py) : toujours la même ---
 # Distances en PIXELS, converties en cases (15 px) par arene.py.
+# Taille de la salle (bords de roche compris), multiples de TAILLE_CASE :
+# 149 × 69 cases, ≈ 1,5 fois l'ancienne salle (la fenêtre de Clément, 1485 × 690),
+# mêmes proportions. Plus grande que la vue : la vue suit le joueur.
+# Nombre de cases impair : la salle a une case pile au centre (symétrique).
+LARGEUR_ARENE = 2235
+HAUTEUR_ARENE = 1035
 # Coins en escalier : rectangles (x, y, largeur, hauteur) de roche mesurés depuis
 # le coin haut-gauche de la zone jouable, recopiés dans les 4 coins par symétrie.
 COINS_ARENE = ((0, 0, 195, 180), (195, 0, 105, 105), (0, 180, 105, 105))
@@ -720,12 +748,32 @@ COINS_ARENE = ((0, 0, 195, 180), (195, 0, 105, 105), (0, 180, 105, 105))
 # Les coins ont une taille fixe : sur un petit écran, ils se rejoindraient
 # presque, et le joueur apparaîtrait dans la marge de collision du mur.
 PASSAGE_ARENE = 105
-# Flaque de lave en losange à gradins : largeur de chaque ligne, de haut en bas
-# (ligne du milieu sur l'escalier), et hauteur d'une ligne.
-LIGNES_LAVE_ARENE = (90, 180, 270, 180, 90)
-HAUTEUR_LIGNE_LAVE = 45
-DUREE_IMAGE_LAVE = 0.4        # s par image de l'animation de la lave (sprLava : 3 images)
-COULEUR_FOND_LAVE = (195, 60, 64)   # entre les blocs de lave : le rouge vif des fissures
+# Flaque de lave (Etage/Éléments de décor/LaveFlaque.png) : une planche de
+# IMAGES_LAVE images de la flaque entière, qui bouillonne et fume en boucle.
+# Chaque image a MARGE_HAUT_LAVE px de dessin vides au-dessus de la flaque (pour la
+# fumée et les gouttes) ; la flaque elle-même est centrée sur l'escalier. Les cases
+# de lave sont lues sur le dessin (voir images.cases_flaque) : celles dont le
+# centre est dans la flaque sur toutes les images.
+IMAGES_LAVE = 24
+DUREE_IMAGE_LAVE = 0.125      # s par image : boucle de 3 s
+MARGE_HAUT_LAVE = 56          # px du dessin (× 2 à l'écran) au-dessus de la flaque
+# Le joueur peut marcher dans la lave (les monstres l'évitent, le dragon vole) :
+# tant que le milieu de ses pieds est sur une case de lave, il perd DEGATS_LAVE PV
+# toutes les INTERVALLE_LAVE s (la 1re fois dès qu'il y entre), et il brûle
+# (COUPS_BRULURE pertes de DEGATS_BRULURE PV, qui continuent après qu'il en est
+# sorti). Comme la brûlure : ni défense, ni bouclier, ni esquive.
+DEGATS_LAVE = 3
+INTERVALLE_LAVE = 0.5
+# Dans la lave, il avance moins vite (marche, course, esquive, techniques : tous
+# ses déplacements × RALENTISSEMENT_LAVE) et il s'y enfonce : les PROFONDEUR_LAVE px
+# du bas de son dessin (ses pieds) ne sont pas dessinés, comme sous la surface.
+RALENTISSEMENT_LAVE = 0.5
+PROFONDEUR_LAVE = 10
+# Sons de la flaque (Etage/Musiques/ ; SON_BOUILLONNEMENT_LAVE, SON_EVAPORATION_LAVE) : le bouillonnement tourne en boucle
+# tant qu'il y a de la lave ; son volume baisse avec la distance du joueur à la lave
+# (même courbe que les monstres : DISTANCE_SON_PLEIN, DISTANCE_SON_BORD, POIDS_SON_BORD).
+# À la mort du dragon, il s'éteint en fondu pendant l'évaporation (DUREE_EVAPORATION),
+# et le son de l'évaporation (vapeur, sans baisse avec la distance) se joue.
 # Évaporation, quand le dragon est vaincu (et son explosion finie) : les cases de
 # lave refroidissent puis disparaissent, du bord vers le centre, avec de la vapeur.
 DUREE_EVAPORATION = 2.0       # s du début à la disparition de la dernière case
@@ -741,6 +789,42 @@ OPACITE_VAPEUR = 200          # au début (0 à 255) ; elle s'efface jusqu'à 0
 # --- Partie ---
 NB_ETAGES = 5                 # 4 étages de monstres + le 5e, avec seulement le dragon ;
                               # prendre l'escalier du dernier étage termine la partie
+
+# --- Difficulté (choisie dans la fenêtre de lancement, voir jeu/menu.py) ---
+# (nom du bouton, D). Chaque monstre a alors PV + PV_PAR_DIFFICULTE × D PV,
+# défense + D, et dégâts propres + D (ajoutés à chacune de ses attaques).
+DIFFICULTES = (("Facile", -1), ("Normal", 0), ("Difficile", 1), ("Cauchemar", 2))
+PV_PAR_DIFFICULTE = 5
+
+# --- Modes de jeu (choisis dans la fenêtre de lancement, voir Etage.mode) ---
+# CONQUETE : Conquête du donjon (NB_ETAGES étages, le dernier avec le dragon,
+# puis la sortie). ASCENSION : Ascension illimitée (étages sans fin).
+CONQUETE = 0
+ASCENSION = 1
+MODES = (("Conquête du donjon", CONQUETE), ("Ascension illimitée", ASCENSION))   # (nom du bouton, mode)
+# Ascension illimitée : E = nombre d'étages déjà franchis (0 au 1er étage, + 1
+# à chaque étage ; toujours 0 en Conquête). Chaque monstre a alors en plus :
+#   PV + PV_PAR_ETAGE × E, dégâts propres + E // ETAGES_PAR_DEGAT,
+#   défense + E // ETAGES_PAR_DEFENSE (// = division arrondie à l'inférieur).
+PV_PAR_ETAGE = 2
+ETAGES_PAR_DEGAT = 2
+ETAGES_PAR_DEFENSE = 3
+# Ascension : chance que l'étage soit la salle du dragon, selon le nombre
+# d'étages depuis le début de la partie ou depuis le dernier dragon :
+# 1er étage : 0 (donc jamais deux de suite), 2e : 1/30, 3e : 1/20, 4e : 1/10,
+# 5e : 1/2, puis 1/2 à chaque étage (la dernière valeur) jusqu'à ce qu'il apparaisse.
+# Après lui, on repart de la 1re valeur.
+CHANCES_SALLE_DRAGON = (0, 1 / 30, 1 / 20, 1 / 10, 1 / 2)
+
+# --- Fenêtre de lancement et page des règles (jeu/menu.py) ---
+LARGEUR_BOUTON = 460          # px
+HAUTEUR_BOUTON = 66           # px
+ECART_BOUTONS = 14            # px entre deux boutons
+COULEUR_FOND_MENU = (22, 17, 24)        # comme la bande du haut
+COULEUR_BOUTON = (43, 34, 42)
+COULEUR_BOUTON_SURVOL = (78, 60, 52)    # bouton sous la souris
+COULEUR_BORD_BOUTON = (110, 92, 70)
+COULEUR_DETAIL_BOUTON = (170, 160, 150) # petite ligne sous le nom du bouton
 
 # --- Génération ---
 MARGE_BORD = 3                # cases de roche entre le bord de la fenêtre et la zone jouable
@@ -815,95 +899,161 @@ BARRE_VIE_DRAGON = (50, 4, 2)
 MARGE_BARRE_VIE = 3               # px entre le haut du dessin du monstre et sa barre
 COULEUR_BARRE_VIE = (220, 30, 30)
 
-# --- Musique d'ambiance ---
-# Volume de la musique des étages, de 0 (muette) à 1 (niveau du fichier).
-# Les fichiers sont déjà fabriqués 3 à 4 fois moins forts que les bruitages.
-VOLUME_MUSIQUE = 0.2
-
-# --- Volumes des bruitages ---
-# De 0 (muet) à 1 (niveau du fichier .wav).
-VOLUME_EPEE = 0.2                 # coup d'épée (souffle, Armure_normale/AtaquesContact/AtkContact/AtaqueDroite.wav)
-VOLUME_TOUCHE = 0.1               # cri du joueur quand il est touché (CriTouche.wav, voir SON_TOUCHE)
-VOLUME_IMPOSSIBLE = 0.6           # action impossible : double toc (ActionImpossible.wav, voir SON_IMPOSSIBLE)
-VOLUME_POTION_VIE = 0.3           # potion de vie (voir SON_POTION_VIE)
-VOLUME_POTION_MANA = 0.3          # potion de mana (voir SON_POTION_MANA)
-VOLUME_PAS = 0.2                  # bruits de pas du joueur (voir SON_PAS)
-VOLUME_ESQUIVE = 0.2              # esquive du joueur (Esquive_DE.wav, voir SON_ESQUIVE)
-VOLUME_ESCALIER = 0.4             # entrée dans l'escalier et arrivée par la porte (voir SON_ENTREE_ESCALIER) ; 0.2 = comme VOLUME_PAS
-VOLUME_COUTEAU = 0.15             # lancer de couteau (LancerCouteau_DT_1..3.wav, voir SON_COUTEAU)
-VOLUME_PARADE = 0.1               # parade au bouclier : coup arrêté par l'écu (Parade_EH_1..4.wav, voir SON_PARADE)
-VOLUME_TRANSFORMATION = 0.3       # transformation du joueur : changement d'armure, les 2 armures (TransformationArmure_KC114.wav, voir SON_TRANSFORMATION)
-
-VOLUME_AILES_BASILIC = 0.03       # battement d'ailes des basilics, à chaque tour d'ailes (AilesBasilic_EV_1..4.wav, voir SON_AILES_BASILIC)
-VOLUME_REGARD_BASILIC = 0.2       # regard pétrifiant du basilic 3 : « scanner » (RegardBasilic_FA.wav, voir SON_REGARD_BASILIC)
-VOLUME_CRACHAT_BASILIC = 0.1      # crachat acide des basilics : départ ET impact (CrachatBasilic_P16.wav / _I27.wav, voir SON_CRACHAT_BASILIC)
-VOLUME_TOUCHE_BASILIC = 0.075       # cri du basilic touché par le joueur, les 3 types (ToucheBasilic_C22.wav, voir SON_TOUCHE_BASILIC)
-
-VOLUME_MARCHE_SLIME1 = 0.1        # déplacement du slime 1 (mini) : glissement plus léger (MarcheSlime1_GF_1..4.wav, voir SONS_MARCHE_SLIME)
-VOLUME_MARCHE_SLIME2 = 0.1        # déplacement du slime 2 (moyen) (MarcheSlime2_GE_1..4.wav)
-VOLUME_MARCHE_SLIME3 = 0.1        # déplacement du slime 3 (gros) : glissement visqueux (MarcheSlime3_FJ_1..4.wav)
-VOLUME_MARCHE_SLIME4 = 0.05        # déplacement du slime 4 (feu) : glissement + étincelles (MarcheSlime4_FU_1..4.wav)
-VOLUME_VOL_SLIME3 = 0.1           # vol du tir du slime 3 : souffle sourd qui ondule (VolSlime3_P26.wav, voir SONS_VOL_SLIME)
-VOLUME_VOL_SLIME4 = 0.1           # vol du tir du slime 4 : souffle + grondement de flamme (VolSlime4_P29.wav)
-VOLUME_IMPACT_SLIME3 = 0.1        # impact du tir du slime 3, sur le joueur ou un mur (ImpactSlime3_I43.wav, voir SONS_IMPACT_SLIME)
-VOLUME_IMPACT_SLIME4 = 0.1        # impact du tir du slime 4 : + étincelles (ImpactSlime4_I46.wav)
-VOLUME_TOUCHE_SLIME = 0.1         # slimes 1, 2 et 3 touchés par le joueur : tranche collante (ToucheSlime_HD.wav, voir SONS_TOUCHE_SLIME)
-VOLUME_TOUCHE_SLIME4 = 0.15        # slime 4 touché : tranche collante + étincelles (ToucheSlime4_HI.wav)
-VOLUME_ATTAQUE_SLIME1 = 0.15       # coup au contact du slime 1 (AtkSlime1_GS.wav, voir SONS_ATTAQUE_SLIME)
-VOLUME_ATTAQUE_SLIME2 = 0.1       # coup au contact du slime 2 (AtkSlime2_GR.wav)
-VOLUME_ATTAQUE_SLIME3 = 0.1       # saut du slime 3 (AtkSlime3_GV.wav)
-VOLUME_ATTAQUE_SLIME4 = 0.1       # saut du slime 4 : + grondement en mouvement, étincelles à la retombée (AtkSlime4_GY.wav)
-
-VOLUME_MARCHE_FANTOME1 = 0.05      # déplacement du fantôme 1 (gris) : brume qui ondule (MarcheFantome1_HR_1..4.wav, voir SONS_MARCHE_FANTOME)
-VOLUME_MARCHE_FANTOME2 = 0.05      # déplacement du fantôme 2 (noir) (MarcheFantome2_HN_1..4.wav)
-VOLUME_MARCHE_FANTOME3 = 0.05      # déplacement du fantôme 3 (gros noir) (MarcheFantome3_HS_1..4.wav)
-VOLUME_TIR_FANTOME1 = 0.1         # vol du tir du fantôme 1 : boule de brume (VolFantome1_P34.wav, voir SONS_TIR_FANTOME)
-VOLUME_TIR_FANTOME2 = 0.1         # vol du tir du fantôme 2 : boule de brume (VolFantome2_P32.wav)
-VOLUME_LASER_FANTOME3 = 0.1       # petit laser du fantôme 3 : air chauffé par le rayon (LaserFantome3_P35.wav)
-VOLUME_CHARGE_FANTOME3 = 0.1      # charge du laser chargé du fantôme 3 : aspiration (ChargeFantome3_HV.wav, voir SON_CHARGE_FANTOME)
-VOLUME_LASER_CHARGE_FANTOME3 = 0.1   # laser chargé du fantôme 3 (LaserChargeFantome3_P43.wav, voir SON_LASER_CHARGE_FANTOME)
-
-VOLUME_MARCHE_SQUELETTE = 0.2      # pas des squelettes, les 4 types : os sur la roche (MarcheSquelette_IB_1..4.wav, voir SON_MARCHE_SQUELETTE) ; 0.2 = comme VOLUME_PAS
-VOLUME_EPEE_SQUELETTE = 0.2        # coup d'épée des squelettes, les 4 types (AtkSquelette_ID.wav, voir SON_EPEE_SQUELETTE) ; 0.2 = comme VOLUME_EPEE
-VOLUME_TOUCHE_SQUELETTE = 0.3      # squelette touché par le joueur, les 4 types : os qui s'entrechoquent (ToucheSquelette_IF_1..4.wav, voir SON_TOUCHE_SQUELETTE)
-VOLUME_ONDE_SQUELETTE3 = 0.1       # vol de l'onde de choc du squelette 3 : souffle (OndeSquelette3_P49.wav, voir SONS_ONDE_SQUELETTE) ; 0.1 = comme le tir du fantôme 2
-VOLUME_ONDE_SQUELETTE4 = 0.1       # vol de l'onde de choc du squelette 4 : souffle plus grave (OndeSquelette4_P49.wav)
-VOLUME_OS_SQUELETTE3 = 0.5         # os qui sortent du sol, squelette 3 : épée plantée, terre qui éclate (OsSquelette3_II.wav, voir SONS_OS_SQUELETTE)
-VOLUME_OS_SQUELETTE4 = 0.5         # os qui sortent du sol, squelette 4 : frappe plus forte (OsSquelette4_IN.wav)
-
-VOLUME_MARCHE_MINOTAURE = 0.3      # pas des minotaures, les 3 types : sabot lourd sur la roche (MarcheMinotaure_JB_1..4.wav, voir SON_MARCHE_MINOTAURE) ; 0.2 = comme VOLUME_PAS
-VOLUME_HACHE_MINOTAURE = 0.55      # coup de hache des minotaures, les 3 types : souffle de la lourde lame (AtkMinotaure_JT.wav, voir SON_HACHE_MINOTAURE)
-VOLUME_TOUCHE_MINOTAURE = 0.15     # minotaure touché par le joueur, les 3 types : râle bouche fermée qui finit en souffle par les naseaux (ToucheMinotaure_JQ_1..4.wav)
-VOLUME_ONDE_MINOTAURE2 = 0.1       # vol de l'onde de choc du minotaure 2 : souffle large (OndeMinotaure2_JX.wav, voir SONS_ONDE_MINOTAURE) ; 0.1 = comme les ondes des squelettes
-VOLUME_ONDE_MINOTAURE3 = 0.15     # vol de l'onde de choc du minotaure 3 : plus grave (OndeMinotaure3_KB.wav ; fichier baissé de 3,4 dB pour ne pas saturer, d'où 0.148 au lieu de 0.1)
-VOLUME_TOURBILLON_MINOTAURE = 0.4  # tourbillon du minotaure 3 : souffle de la hache à chaque tour (TourbillonMinotaure3_KA.wav, voir SON_TOURBILLON_MINOTAURE)
-
-VOLUME_MARCHE_MAGE = 0.07         # déplacement des mages, les 2 types : anneau d'air, aspiration puis poussée (MarcheMage_KC10_1..4.wav, voir SON_MARCHE_MAGE) ; 0.02 ≈ fantômes à 0.05
-VOLUME_SOUTIEN_MAGE = 0.5         # sceau de soutien des mages, les 2 types : cercle magique qui se charge (SoutienMage_KC20.wav, voir SON_SOUTIEN_MAGE)
-VOLUME_SCEAU_MAGE = 0.9           # sceau d'attaque des mages, chaque colonne : cercle puis pilier qui jaillit (SceauMage1_KC23.wav / SceauMage3_KC23.wav, voir SONS_SCEAU_MAGE)
-
-VOLUME_RUGISSEMENT_DRAGON = 1.0   # rugissement du dragon quand il détecte le joueur (RugissementDragon_C47.wav, voir SON_RUGISSEMENT_DRAGON)
-VOLUME_RUGISSEMENT_DRAGON2 = 1.0  # rugissement de la phase 2, juste après la transition : C47 un demi-ton plus bas, voix éraillée (RugissementDragon2_C50.wav, voir SON_RUGISSEMENT_DRAGON2)
-VOLUME_VOL_DRAGON = 0.2           # vol du dragon, chaque coup d'aile (VolDragon1_KC32_1..4.wav / VolDragon2_KC32_1..4.wav, voir SONS_VOL_DRAGON)
-VOLUME_TRAINEE_DRAGON = 1.0       # traînée de flammes, phase 1 ET phase 2 (TraineeDragon1_KC52.wav / TraineeDragon2_KC56.wav, voir SON_TRAINEE_DRAGON)
-VOLUME_BOULE_DRAGON = 0.6         # boule de feu (phase 1 seulement) : embrasement puis ronflement de petite flamme (BouleDragon1_KC58.wav, voir SON_BOULE_DRAGON)
-VOLUME_COLONNE_DRAGON = 0.5       # colonnes de feu de la phase 2, chaque colonne : bouillonnement puis éruption (ColonneDragon2_KC74.wav, voir SON_COLONNE_DRAGON2)
-VOLUME_AILES_DRAGON = 0.5         # battement d'ailes au contact, phase 1 ET phase 2 (AilesDragon1_KC40.wav / AilesDragon2_KC46.wav, voir SON_AILES_DRAGON)
-VOLUME_TOUCHE_DRAGON = 0.2        # dragon touché par le joueur, phase 1 ET phase 2 : la lame entaille, sans impact ni cri (ToucheDragon_KC81.wav, voir SON_TOUCHE_DRAGON) ; 0.2 = comme VOLUME_EPEE
-VOLUME_COMBUSTION_DRAGON = 0.6    # embrasement / combustion au contact (phase 1) : flammes qui enflent puis s'éteignent (CombustionDragon1_KC85.wav, voir SON_COMBUSTION_DRAGON)
-VOLUME_EXPLOSION_DRAGON = 0.6     # explosion de feu au contact (phase 2) : charge, impact au début de l'image 7, fumée (ExplosionDragon2_KC101.wav, voir SON_EXPLOSION_DRAGON2)
-VOLUME_TRANSITION_DRAGON = 0.5    # transition phase 1 -> 2 : bouillonnement, éruption à 1,00 s, pilier de feu (TransitionDragon_KC105.wav, voir SON_TRANSITION_DRAGON) ; 0.5 = comme VOLUME_COLONNE_DRAGON (le fichier est ≈ +3 dB au-dessus d'une colonne)
-VOLUME_MORT_DRAGON = 1.0          # mort du dragon : condensation, explosion à 0,49 s, boule de feu, grondement et échos de la salle (MortDragon2_KC111.wav, voir SON_MORT_DRAGON)
+# --- Sons : Son(fichier, volume) ---
+# Chaque son du jeu (bruitage ou musique) est décrit par un Son : le nom de son
+# fichier et son volume, réunis. Le fichier est cherché par son nom dans tous les
+# sous-dossiers de « Sprites et musiques » (voir jeu/sons.py) : un son est rangé
+# à côté des sprites de son action. Un tuple de plusieurs fichiers = des variantes
+# du même son : on en tire une au hasard, jamais deux fois la même de suite (une
+# suite de pas ne sonne pas « mécanique »). Volume : de 0 (muet) à 1 (niveau du
+# fichier .wav). On le joue avec sons.jouer(son).
+# NamedTuple : un petit objet en lecture seule dont les champs ont un nom :
+# Son("Pas.wav", 0.2) le fabrique, son.fichier et son.volume le lisent.
+class Son(NamedTuple):
+    fichier: str | tuple | None     # nom du fichier, tuple de variantes, ou None (silence)
+    volume: float = 1.0             # 0 = muet, 1 = niveau du fichier
 
 
-# Techniques au contact (A + 1 à 4), une valeur par technique :
-#   lame = LameDeLumiere.wav, tourbillon = Tourbillon.wav,
-#   ruee = RueeOffensive.wav, eclairs = DechainementEclairs.wav
-VOLUMES_TECHNIQUES = {"lame": 0.6, "tourbillon": 0.8, "ruee": 0.6, "eclairs": 0.9}
-# Tirs spéciaux (S + 1, 2, 3, 5), UNE valeur par tir, pour ses trois sons
-# (chargement, vol, impact : voir SONS_TIRS). À 1, ils sonnent un peu plus
-# fort que les techniques ; 0.8 = au niveau des techniques.
-VOLUMES_TIRS = {"comete": 0.6, "eclair": 0.6, "eventail": 0.6, "couronne": 0.8}
+def variantes(debut, nombre=4):
+    """Les noms des variantes d'un son : variantes("Pas_DA") ->
+    ("Pas_DA_1.wav", "Pas_DA_2.wav", "Pas_DA_3.wav", "Pas_DA_4.wav")."""
+    return tuple(f"{debut}_{k}.wav" for k in range(1, nombre + 1))
+
+
+def trio(chargement, vol, impact, volume):
+    """Les trois sons d'un tir spécial (voir SONS_TIRS), au même volume."""
+    return Son(chargement, volume), Son(vol, volume), Son(impact, volume)
+
+
+# --- Musique d'ambiance (Etage/Musiques/) ---
+# Musique des étages, en boucle. Les fichiers sont déjà fabriqués 3 à 4 fois moins
+# forts que les bruitages.
+MUSIQUE_ETAGE = Son("Gouffre.wav", 0.2)
+# Musique de la mort du joueur (KC119, 3,95 s, jouée une fois). Le fichier est ≈ 14 dB
+# plus fort que celui de l'étage (repère : à 0.08, elle s'entendrait ≈ 6 dB au-dessus
+# de la musique d'étage réglée à 0.2).
+MUSIQUE_MORT_JOUEUR = Son("MortJoueur_KC119.wav", 0.3)
+# Musique de victoire (KC155, 2,5 s, jouée une fois) : quand la lave du dragon a fini
+# de s'évaporer. Pendant l'évaporation, la musique de l'étage baisse jusqu'au silence,
+# puis la musique de victoire la remplace. Même instrument que la musique de mort,
+# fichier au même niveau : un même volume les fait sonner aussi fort l'une que l'autre.
+MUSIQUE_VICTOIRE = Son("Victoire_KC155.wav", 0.5)
+# Après la mort du joueur, tous les sons des monstres sont multipliés par ce nombre
+# (0.5 = divisés par 2), pour qu'ils ne couvrent pas son gémissement et la musique de mort.
+ATTENUATION_MONSTRES_MORT = 0.5
+
+# --- Bruitages : un Son(fichier, volume) par bruitage (voir « Sons », plus haut) ---
+# Tous les volumes se règlent ici, de 0 (muet) à 1 (niveau du fichier .wav).
+# Ce que chaque son fait entendre, quand il est joué et où son fichier est rangé :
+# voir les blocs plus bas (« Pas du joueur », « Slimes », « Dragon »…).
+# Un dictionnaire {type: Son} donne un son par type de monstre (ou par phase du dragon).
+# Les sons des monstres baissent en plus avec leur distance au joueur (DISTANCE_SON_PLEIN…, juste après).
+
+# Joueur (fichiers dans Armure_normale/, communs aux 3 armures)
+SON_EPEE = Son("AttaqueDroite.wav", 0.2)                        # coup d'épée : souffle (AttaquesContact/AtkContact/)
+SON_TOUCHE = Son("CriTouche.wav", 0.1)                          # cri du joueur quand il est touché
+SON_GEMISSEMENT_MORT = Son("GemissementMort_KC134.wav", 0.07)   # gémissement de mort ; fichier aussi fort que CriTouche : 0.1 = comme SON_TOUCHE
+SON_IMPOSSIBLE = Son("ActionImpossible.wav", 0.6)               # action impossible : double toc
+SON_POTION_VIE = Son("SoinVie_CG", 0.3)                         # potion de vie : DÉBUT du nom de ses fichiers (voir « Potions »)
+SON_POTION_MANA = Son("SoinMana_CH", 0.3)                       # potion de mana : DÉBUT du nom de ses fichiers
+SON_PAS = Son(variantes("Pas_DA"), 0.2)                         # bruits de pas, 4 variantes
+SON_ESQUIVE = Son("Esquive_DE.wav", 0.2)                        # esquive
+SON_ENTREE_ESCALIER = Son("EntreeEscalier_DR.wav", 0.4)         # entrée dans l'escalier : pas qui s'éloignent ; 0.2 = comme SON_PAS
+SON_ARRIVEE_PORTE = Son("ArriveePorte_DS.wav", 0.4)             # arrivée par la porte : pas qui se rapprochent
+SON_COUTEAU = Son(variantes("LancerCouteau_DT", 3), 0.15)       # lancer de couteau, 3 variantes
+SON_PARADE = Son(variantes("Parade_EH"), 0.1)                   # parade au bouclier : coup arrêté par l'écu, 4 variantes
+SON_TRANSFORMATION = Son("TransformationArmure_KC114.wav", 0.3) # changement d'armure (les 2 armures)
+# Techniques au contact (A + 1 à 4), jouées au lancement (AttaquesContact/AtkContactSpé1 à 4/)
+SONS_TECHNIQUES = {"lame": Son("LameDeLumiere.wav", 0.6),
+                   "tourbillon": Son("Tourbillon.wav", 0.8),
+                   "ruee": Son("RueeOffensive.wav", 0.6),
+                   "eclairs": Son("DechainementEclairs.wav", 0.9)}
+# Tirs spéciaux (S + 1 à 4) : trio (chargement, vol, impact), UN volume par tir pour ses
+# trois sons (voir « Tirs spéciaux », plus bas). À 1, ils sonnent un peu plus fort que
+# les techniques ; 0.8 = au niveau des techniques. (AttaquesDistance/AtkDistanceSpé1 à 4/)
+SONS_TIRS = {
+    "comete":   trio("Comete_T1.wav",    "Comete_P1.wav",    "Comete_I9.wav",    0.6),
+    "eclair":   trio("Eclair_T6.wav",    "Eclair_P6.wav",    "Eclair_I15.wav",   0.6),
+    "eventail": trio("Eventail_T1.wav",  "Eventail_P10.wav", "Eventail_I18.wav", 0.6),
+    "couronne": trio("Couronne_T12.wav", "Couronne_P10.wav", "Couronne_I18.wav", 0.8),
+}
+
+# Salle du dragon : flaque de lave (Etage/Musiques/)
+SON_BOUILLONNEMENT_LAVE = Son("LaveBouillonnement_KC137.wav", 0.4)   # en boucle, baisse avec la distance à la lave
+SON_EVAPORATION_LAVE = Son("LaveEvaporation_KC163.wav", 0.4)         # évaporation, à la mort du dragon
+
+# Basilics (Monstres/Basilisk/Basilisk<type>/), mêmes sons pour les 3 types
+SON_AILES_BASILIC = Son(variantes("AilesBasilic_EV"), 0.03)     # battement d'ailes, à chaque tour d'ailes
+SON_REGARD_BASILIC = Son("RegardBasilic_FA.wav", 0.2)           # regard pétrifiant du basilic 3 : « scanner »
+SON_CRACHAT_BASILIC = Son("CrachatBasilic_P16.wav", 0.1)        # crachat acide : départ
+SON_IMPACT_CRACHAT_BASILIC = Son("CrachatBasilic_I27.wav", 0.1) # crachat acide : impact sur le joueur
+SON_TOUCHE_BASILIC = Son("ToucheBasilic_C22.wav", 0.075)        # cri du basilic touché par le joueur
+
+# Slimes (Monstres/Slime/Slime<type>/), un son par type
+SONS_MARCHE_SLIME = {1: Son(variantes("MarcheSlime1_GF"), 0.1),   # slime 1 (mini) : glissement plus léger
+                     2: Son(variantes("MarcheSlime2_GE"), 0.1),   # slime 2 (moyen)
+                     3: Son(variantes("MarcheSlime3_FJ"), 0.1),   # slime 3 (gros) : glissement visqueux
+                     4: Son(variantes("MarcheSlime4_FU"), 0.05)}  # slime 4 (feu) : glissement + étincelles
+SONS_VOL_SLIME = {3: Son("VolSlime3_P26.wav", 0.1),             # vol du tir du slime 3 : souffle sourd qui ondule
+                  4: Son("VolSlime4_P29.wav", 0.1)}             # slime 4 : souffle + grondement de flamme
+SONS_IMPACT_SLIME = {3: Son("ImpactSlime3_I43.wav", 0.1),       # impact du tir, sur le joueur ou un mur
+                     4: Son("ImpactSlime4_I46.wav", 0.1)}       # slime 4 : + étincelles
+# Touché par le joueur : slimes 1 à 3, tranche collante (même son, GH / GM 10 demi-tons plus
+# graves : GH / GM trop aigus en jeu, 04/12) ; slime 4 : + étincelles.
+SONS_TOUCHE_SLIME = {**{t: Son("ToucheSlime_HD.wav", 0.1) for t in (1, 2, 3)},
+                     4: Son("ToucheSlime4_HI.wav", 0.15)}
+SONS_ATTAQUE_SLIME = {1: Son("AtkSlime1_GS.wav", 0.15),         # coup au contact du slime 1
+                      2: Son("AtkSlime2_GR.wav", 0.1),          # coup au contact du slime 2
+                      3: Son("AtkSlime3_GV.wav", 0.1),          # saut du slime 3
+                      4: Son("AtkSlime4_GY.wav", 0.1)}          # saut du slime 4 : + grondement, étincelles à la retombée
+
+# Fantômes (Monstres/Fantômes/Ghost<type>/)
+SONS_MARCHE_FANTOME = {1: Son(variantes("MarcheFantome1_HR"), 0.05),   # fantôme 1 (gris) : brume qui ondule
+                       2: Son(variantes("MarcheFantome2_HN"), 0.05),   # fantôme 2 (noir)
+                       3: Son(variantes("MarcheFantome3_HS"), 0.05)}   # fantôme 3 (gros noir)
+SONS_TIR_FANTOME = {1: Son("VolFantome1_P34.wav", 0.1),         # vol du tir du fantôme 1 : boule de brume
+                    2: Son("VolFantome2_P32.wav", 0.1),         # fantôme 2 : boule de brume
+                    3: Son("LaserFantome3_P35.wav", 0.1)}       # petit laser du fantôme 3 : air chauffé par le rayon
+SON_CHARGE_FANTOME = Son("ChargeFantome3_HV.wav", 0.1)          # charge du laser chargé du fantôme 3 : aspiration
+SON_LASER_CHARGE_FANTOME = Son("LaserChargeFantome3_P43.wav", 0.1)   # laser chargé du fantôme 3
+
+# Squelettes (Monstres/Squelettes/Skeleton<type>/)
+SON_MARCHE_SQUELETTE = Son(variantes("MarcheSquelette_IB"), 0.2)    # pas, les 4 types : os sur la roche ; 0.2 = comme SON_PAS
+SON_EPEE_SQUELETTE = Son("AtkSquelette_ID.wav", 0.2)            # coup d'épée, les 4 types ; 0.2 = comme SON_EPEE
+SON_TOUCHE_SQUELETTE = Son(variantes("ToucheSquelette_IF"), 0.3)    # touché, les 4 types : os qui s'entrechoquent
+SONS_ONDE_SQUELETTE = {3: Son("OndeSquelette3_P49.wav", 0.1),   # vol de l'onde de choc du squelette 3 : souffle
+                       4: Son("OndeSquelette4_P49.wav", 0.1)}   # squelette 4 : souffle plus grave
+SONS_OS_SQUELETTE = {3: Son("OsSquelette3_II.wav", 0.5),        # os qui sortent du sol, squelette 3 : épée plantée, terre qui éclate
+                     4: Son("OsSquelette4_IN.wav", 0.5)}        # squelette 4 : frappe plus forte
+
+# Minotaures (Monstres/Minotaure/Minotaure<type>/)
+SON_MARCHE_MINOTAURE = Son(variantes("MarcheMinotaure_JB"), 0.3)    # pas, les 3 types : sabot lourd sur la roche
+SON_HACHE_MINOTAURE = Son("AtkMinotaure_JT.wav", 0.55)          # coup de hache, les 3 types : souffle de la lourde lame
+SON_TOUCHE_MINOTAURE = Son(variantes("ToucheMinotaure_JQ"), 0.15)   # touché, les 3 types : râle puis souffle par les naseaux
+SONS_ONDE_MINOTAURE = {2: Son("OndeMinotaure2_JX.wav", 0.1),    # vol de l'onde de choc du minotaure 2 : souffle large
+                       3: Son("OndeMinotaure3_KB.wav", 0.15)}   # minotaure 3 : plus grave (fichier baissé de 3,4 dB pour ne pas saturer)
+SON_TOURBILLON_MINOTAURE = Son("TourbillonMinotaure3_KA.wav", 0.4)  # tourbillon du minotaure 3 : souffle de la hache à chaque tour
+
+# Mages (Monstres/Mage/Mage<type>/)
+SON_MARCHE_MAGE = Son(variantes("MarcheMage_KC10"), 0.07)       # déplacement, les 2 types : anneau d'air
+SON_SOUTIEN_MAGE = Son("SoutienMage_KC20.wav", 0.5)             # sceau de soutien, les 2 types
+SONS_SCEAU_MAGE = {t: Son(f"SceauMage{t}_KC23.wav", 0.9) for t in (1, 3)}   # sceau d'attaque, chaque colonne
+
+# Dragon (Monstres/Dragon/Dragon1/ et Dragon2/) ; {1: …, 2: …} = un son par phase
+SONS_VOL_DRAGON = {phase: Son(variantes(f"VolDragon{phase}_KC32"), 0.2) for phase in (1, 2)}   # chaque coup d'aile
+SON_RUGISSEMENT_DRAGON = Son("RugissementDragon_C47.wav", 1.0)  # quand il détecte le joueur
+SON_RUGISSEMENT_DRAGON2 = Son("RugissementDragon2_C50.wav", 1.0)    # phase 2, juste après la transition : voix éraillée
+SON_TRAINEE_DRAGON = {phase: Son(fichier, 1.0) for phase, fichier in     # traînée de flammes
+                      ((1, "TraineeDragon1_KC52.wav"), (2, "TraineeDragon2_KC56.wav"))}
+SON_BOULE_DRAGON = Son("BouleDragon1_KC58.wav", 0.6)            # boule de feu (phase 1) : embrasement puis ronflement
+SON_COLONNE_DRAGON2 = Son("ColonneDragon2_KC74.wav", 0.5)       # colonnes de feu (phase 2), chaque colonne : bouillonnement puis éruption
+SON_AILES_DRAGON = {phase: Son(fichier, 0.5) for phase, fichier in       # battement d'ailes au contact
+                    ((1, "AilesDragon1_KC40.wav"), (2, "AilesDragon2_KC46.wav"))}
+SON_TOUCHE_DRAGON = Son("ToucheDragon_KC81.wav", 0.2)           # touché : la lame entaille, sans impact ni cri ; 0.2 = comme SON_EPEE
+SON_COMBUSTION_DRAGON = Son("CombustionDragon1_KC85.wav", 0.6)  # combustion au contact (phase 1)
+SON_EXPLOSION_DRAGON2 = Son("ExplosionDragon2_KC101.wav", 0.6)  # explosion de feu au contact (phase 2)
+SON_TRANSITION_DRAGON = Son("TransitionDragon_KC105.wav", 0.5)  # transition phase 1 -> 2 ; 0.5 = comme SON_COLONNE_DRAGON2 (fichier ≈ +3 dB au-dessus)
+SON_MORT_DRAGON = Son("MortDragon2_KC111.wav", 1.0)             # mort : explosion, grondement et échos de la salle
 # Sons des MONSTRES : leur volume (ci-dessus) est multiplié par un poids qui dépend
 # de leur distance au joueur (en ligne droite, centre à centre) : 1 jusqu'à
 # DISTANCE_SON_PLEIN px, puis il baisse en ligne droite jusqu'à POIDS_SON_BORD à
@@ -919,17 +1069,14 @@ NB_CANAUX_SONS = 16
 
 # --- Pas du joueur (version DA : botte sur roche, écho de caverne moyen) ---
 # Le DÉBUT du nom des fichiers : Armure_normale/DeplacementsEtActions/Pas/
-# Pas_DA_1.wav à Pas_DA_<NB_SONS_PAS>.wav, 4 variantes du même pas, tirées au
+# Pas_DA_1.wav à Pas_DA_4.wav (SON_PAS), 4 variantes du même pas, tirées au
 # hasard (jamais deux fois la même de suite) pour que la marche ne sonne pas
 # « mécanique ». Le pas est joué aux images de IMAGES_APPUI_MARCHE.
-SON_PAS = "Pas_DA"
-NB_SONS_PAS = 4
 
 # --- Esquive du joueur (version DE : « petite ruée ») ---
 # Appui du pied au sol, puis souffle qui monte et retombe sur un grondement
 # grave, avec l'écho des pas. Joué au début de chaque esquive.
-# Fichier : Armure_normale/DeplacementsEtActions/Esquives/Esquive_DE.wav
-SON_ESQUIVE = "Esquive_DE.wav"
+# Fichier : Armure_normale/DeplacementsEtActions/Esquives/Bruitages/Esquive_DE.wav
 
 # --- Escalier et porte (versions DR / DS) ---
 # Des pas DA de plus en plus lointains (plus faibles, étouffés, un peu plus
@@ -937,8 +1084,6 @@ SON_ESQUIVE = "Esquive_DE.wav"
 # se rapprochent jusqu'à un pas DA normal. Calés sur DUREES_DISPARITION et
 # DUREES_APPARITION (0,96 s). Joués par Etage.commencer_disparition / _apparition.
 # Fichiers : Armure_normale/DeplacementsEtActions/Escalier/
-SON_ENTREE_ESCALIER = "EntreeEscalier_DR.wav"
-SON_ARRIVEE_PORTE = "ArriveePorte_DS.wav"
 
 # --- Lancer de couteau (version DT : « souffle sec ») ---
 # Souffle bref qui monte (300 -> 1 200 Hz en 0,12 s) sans redescendre : le
@@ -946,8 +1091,7 @@ SON_ARRIVEE_PORTE = "ArriveePorte_DS.wav"
 # l'animation de lancer). Un tuple de plusieurs fichiers = des variantes :
 # sons.jouer en tire une au hasard, jamais deux fois la même de suite (S
 # maintenue : un couteau toutes les 0,3 s, sans effet « mitraillette »).
-# Fichiers : Armure_normale/AtaquesDistance/AtkDistance/ (communs aux 3 armures)
-SON_COUTEAU = ("LancerCouteau_DT_1.wav", "LancerCouteau_DT_2.wav", "LancerCouteau_DT_3.wav")
+# Fichiers : Armure_normale/AttaquesDistance/AtkDistance/ (communs aux 3 armures)
 
 # --- Parade au bouclier (version EH : choc métallique bref, 03/12) ---
 # Joué quand le bouclier (touche E) arrête un coup venu d'en face (épée,
@@ -957,34 +1101,28 @@ SON_COUTEAU = ("LancerCouteau_DT_1.wav", "LancerCouteau_DT_2.wav", "LancerCoutea
 # le même son transposé (sinon une suite de parades ferait une mélodie) :
 # sons.jouer en tire une au hasard, jamais deux fois la même de suite.
 # Fichiers : Armure_normale/DeplacementsEtActions/Parade/ (communs aux 3 armures)
-SON_PARADE = ("Parade_EH_1.wav", "Parade_EH_2.wav", "Parade_EH_3.wav", "Parade_EH_4.wav")
 
 # --- Basilics (03/12) : battement d'ailes (version EV) et regard pétrifiant (version FA) ---
 # Ailes : souffle étouffé + petit « fwomp » grave, 9 demi-tons sous la proposition EK.
 # Joué quand l'animation de marche ARRIVE sur l'image IMAGE_AILES_BASILIC (ailes
 # rabattues : le coup d'aile), donc une fois par tour de 0,6 s, tant que le basilic
 # s'anime (il poursuit le joueur). Le même pour les 3 types. 4 variantes, tirées au
-# hasard (jamais deux fois la même de suite). Fichiers : Monstres/Basilisk/
-SON_AILES_BASILIC = ("AilesBasilic_EV_1.wav", "AilesBasilic_EV_2.wav", "AilesBasilic_EV_3.wav", "AilesBasilic_EV_4.wav")
+# hasard (jamais deux fois la même de suite). Fichiers : Monstres/Basilisk/Basilisk<type>/
 IMAGE_AILES_BASILIC = 2            # image de la marche (0 à 3) où tombe le coup d'aile
 # Regard : souffle + bourdon qui s'éclaircissent pendant que l'œil s'allume, « whoomp »
 # quand le cône se déploie (0,36 s), « wah » rapide pendant la lumière tenue, puis
 # extinction (calé sur les 14 images × 0,09 s de la planche). 9 demi-tons au-dessus de
 # la proposition ES. Joué au début du regard. Fichier : Monstres/Basilisk/Basilisk3/
-SON_REGARD_BASILIC = "RegardBasilic_FA.wav"
 # Crachat acide (tir des 3 types, 04/12) : départ P16 = chuintement « kshh » qui
 # monte (0,1 s), « ptt » du crachat et jet bref (0,25 s) ; le crachat vole ensuite
 # en silence. Impact I27 = splat + chuintement acide qui s'éteint (0,45 s), joué
 # quand il touche le joueur (pas contre un mur). Un seul volume pour les deux.
-# Fichiers : Monstres/Basilisk/
-SON_CRACHAT_BASILIC = "CrachatBasilic_P16.wav"
-SON_IMPACT_CRACHAT_BASILIC = "CrachatBasilic_I27.wav"
+# Fichiers : Monstres/Basilisk/Basilisk<type>/
 # Cri quand le joueur le touche (05/12, C22) : vrai cri de 0,82 s (hauteur ≈ 1 000 Hz qui
 # saute de registre en registre, passages irréguliers : sous-harmonique, deux voix, chaos
 # croissant ; arrêt net), petit « tic » sur les écailles 40 ms avant (−18 dB), et un léger
 # grondement DANS la voix (elle bat ≈ 70 fois par seconde). Même son pour les 3 types.
-# Joué à chaque coup reçu (Monstre.recevoir_degats). Fichier : Monstres/Basilisk/
-SON_TOUCHE_BASILIC = "ToucheBasilic_C22.wav"
+# Joué à chaque coup reçu (Monstre.recevoir_degats). Fichier : Monstres/Basilisk/Basilisk<type>/
 
 # --- Slimes (04/12) : bruit de déplacement, un par type ---
 # Une masse gélatineuse fait du bruit en glissant sur le sol (succion), pas en se
@@ -997,11 +1135,7 @@ SON_TOUCHE_BASILIC = "ToucheBasilic_C22.wav"
 #   slime 4 (feu) : FJ + des étincelles (-12 dB ; -21 dB = FY ne s'entendait plus en jeu) : FU.
 # Joué quand l'animation de marche ARRIVE sur l'image IMAGE_SON_MARCHE_SLIME (le slime
 # écrasé), donc une fois par tour de 0,6 s. 4 variantes par type, tirées au hasard.
-# Fichiers : Monstres/Slime/Slime<type>/ ; volumes : VOLUME_MARCHE_SLIME1 à 4.
-SONS_MARCHE_SLIME = {t: tuple(f"MarcheSlime{t}_{v}_{k}.wav" for k in range(1, 5))
-                     for t, v in ((1, "GF"), (2, "GE"), (3, "FJ"), (4, "FU"))}
-VOLUMES_MARCHE_SLIME = {1: VOLUME_MARCHE_SLIME1, 2: VOLUME_MARCHE_SLIME2,
-                        3: VOLUME_MARCHE_SLIME3, 4: VOLUME_MARCHE_SLIME4}
+# Fichiers : Monstres/Slime/Slime<type>/ ; sons et volumes : SONS_MARCHE_SLIME (bloc « Bruitages »).
 IMAGE_SON_MARCHE_SLIME = 1         # image de la marche (0 à 3) : le slime écrasé
 
 # --- Fantômes (05/12) : bruit de déplacement, un par type ---
@@ -1015,32 +1149,23 @@ IMAGE_SON_MARCHE_SLIME = 1         # image de la marche (0 à 3) : le slime écr
 #   (≈ 850 Hz) ; fantôme 3 : HS, plus gros, plus sourd (≈ 690 Hz).
 # Joué quand l'animation ARRIVE sur l'image IMAGE_SON_MARCHE_FANTOME (corps au plus
 # haut), donc une fois par tour. 4 variantes par type, tirées au hasard.
-# Fichiers : Monstres/Fantomes/Gost<type>/ ; volumes : VOLUME_MARCHE_FANTOME1 à 3.
-SONS_MARCHE_FANTOME = {t: tuple(f"MarcheFantome{t}_{v}_{k}.wav" for k in range(1, 5))
-                       for t, v in ((1, "HR"), (2, "HN"), (3, "HS"))}
-VOLUMES_MARCHE_FANTOME = {1: VOLUME_MARCHE_FANTOME1, 2: VOLUME_MARCHE_FANTOME2,
-                          3: VOLUME_MARCHE_FANTOME3}
+# Fichiers : Monstres/Fantômes/Ghost<type>/ ; sons et volumes : SONS_MARCHE_FANTOME (bloc « Bruitages »).
 IMAGE_SON_MARCHE_FANTOME = 1       # image de la marche (0 à 3) : le corps au plus haut
 
 # --- Fantômes (05/12) : sons des tirs ---
-# Fichiers : Monstres/Fantomes/Gost<type>/ ; un volume par son (bloc « Volumes des bruitages »).
+# Fichiers : Monstres/Fantômes/Ghost<type>/ ; un volume par son (bloc « Bruitages »).
 # Pas de son d'impact (les boules de brume sont immatérielles ; le laser n'en a pas non plus).
 #   vol du tir : joué au départ ; coupé en fondu (FONDUS_TIR_FANTOME, en ms) s'il touche le
 #     joueur ou un mur ; s'éteint seul au bout de la course. Laser : le fondu dure autant que
 #     l'extinction de sa traînée (6 morceaux toutes les 3 images = 0,3 s ; laser chargé : 11 = 0,55 s).
 #   charge (fantôme 3) : jouée au DÉBUT de l'animation des yeux (le fichier est calé dessus et
 #     déborde de 80 ms sur le tir) ; coupée en fondu (FONDU_SON_CHARGE) si le fantôme meurt pendant la charge.
-SONS_TIR_FANTOME = {1: "VolFantome1_P34.wav", 2: "VolFantome2_P32.wav", 3: "LaserFantome3_P35.wav"}
-VOLUMES_TIR_FANTOME = {1: VOLUME_TIR_FANTOME1, 2: VOLUME_TIR_FANTOME2, 3: VOLUME_LASER_FANTOME3}
 FONDUS_TIR_FANTOME = {1: 30, 2: 30, 3: 300}       # ms
-SON_LASER_CHARGE_FANTOME = "LaserChargeFantome3_P43.wav"
 FONDU_LASER_CHARGE_FANTOME = 550                  # ms
-SON_CHARGE_FANTOME = "ChargeFantome3_HV.wav"
 FONDU_SON_CHARGE = 100                            # ms : charge coupée si le monstre meurt pendant la charge
 
 # --- Squelettes (05/12) : sons ---
-# Fichiers : Monstres/Squelettes/ (communs aux 4 types) et Monstres/Squelettes/Skeleton<type>/
-# (onde de choc et os du sol) ; un volume par son (bloc « Volumes des bruitages »).
+# Fichiers : Monstres/Squelettes/Skeleton<type>/ (sons communs aux 4 types copiés dans chacun) ; un volume par son (bloc « Bruitages »).
 #   pas : un os qui frappe la roche (bruit bref, sans note) + 2 petits chocs d'os ; joué quand
 #     l'animation de marche ARRIVE sur l'une des images IMAGES_SON_MARCHE_SQUELETTE (deux appuis
 #     par tour : toutes les 0,30 s) ; 4 variantes tirées au hasard ;
@@ -1050,19 +1175,11 @@ FONDU_SON_CHARGE = 100                            # ms : charge coupée si le mo
 #     s'il touche le joueur ou un mur, s'éteint seul au bout de la course ;
 #   os du sol (types 3 et 4) : joué au DÉBUT de l'animation, le fichier est calé dessus (épée
 #     plantée à l'image 2, trois anneaux d'os aux images 4, 5, 6, retrait, épée retirée).
-SON_MARCHE_SQUELETTE = tuple(f"MarcheSquelette_IB_{k}.wav" for k in range(1, 5))
 IMAGES_SON_MARCHE_SQUELETTE = (0, 2)    # images de la marche (0 à 3) où un pied se pose
-SON_EPEE_SQUELETTE = "AtkSquelette_ID.wav"
-SON_TOUCHE_SQUELETTE = tuple(f"ToucheSquelette_IF_{k}.wav" for k in range(1, 5))
-SONS_ONDE_SQUELETTE = {3: "OndeSquelette3_P49.wav", 4: "OndeSquelette4_P49.wav"}
-VOLUMES_ONDE_SQUELETTE = {3: VOLUME_ONDE_SQUELETTE3, 4: VOLUME_ONDE_SQUELETTE4}
 FONDU_ONDE_SQUELETTE = 80               # ms : l'air de l'onde se disperse (pas de coupure sèche)
-SONS_OS_SQUELETTE = {3: "OsSquelette3_II.wav", 4: "OsSquelette4_IN.wav"}
-VOLUMES_OS_SQUELETTE = {3: VOLUME_OS_SQUELETTE3, 4: VOLUME_OS_SQUELETTE4}
 
 # --- Minotaures (10/12) : sons ---
-# Fichiers : Monstres/Minotaure/ (communs aux 3 types) et Monstres/Minotaure/Minotaure<type>/
-# (onde de choc, tourbillon) ; un volume par son (bloc « Volumes des bruitages »).
+# Fichiers : Monstres/Minotaure/Minotaure<type>/ (sons communs aux 3 types copiés dans chacun) ; un volume par son (bloc « Bruitages »).
 #   pas : sabot lourd sur la roche, sans claquement ; joué quand l'animation de marche ARRIVE
 #     sur l'image IMAGE_SON_MARCHE_MINOTAURE (un pas toutes les 0,6 s) ; 4 variantes au hasard ;
 #   hache : souffle de la lame, AUCUN impact ; joué au DÉBUT de l'animation (le fichier est calé
@@ -1072,17 +1189,11 @@ VOLUMES_OS_SQUELETTE = {3: VOLUME_OS_SQUELETTE3, 4: VOLUME_OS_SQUELETTE4}
 #     s'il touche le joueur ou un mur, s'éteint seul au bout de la course ;
 #   tourbillon (type 3) : joué au DÉBUT de l'animation, le fichier est calé dessus (hache levée,
 #     tenue, 6 passages de la hache aux images de coup, arrêt net, rien pendant l'étourdissement).
-SON_MARCHE_MINOTAURE = tuple(f"MarcheMinotaure_JB_{k}.wav" for k in range(1, 5))
 IMAGE_SON_MARCHE_MINOTAURE = 1          # image de la marche (0 à 3) où le sabot se pose
-SON_HACHE_MINOTAURE = "AtkMinotaure_JT.wav"
-SON_TOUCHE_MINOTAURE = tuple(f"ToucheMinotaure_JQ_{k}.wav" for k in range(1, 5))
-SONS_ONDE_MINOTAURE = {2: "OndeMinotaure2_JX.wav", 3: "OndeMinotaure3_KB.wav"}
-VOLUMES_ONDE_MINOTAURE = {2: VOLUME_ONDE_MINOTAURE2, 3: VOLUME_ONDE_MINOTAURE3}
 FONDU_ONDE_MINOTAURE = 80               # ms : l'air de l'onde se disperse (pas de coupure sèche)
-SON_TOURBILLON_MINOTAURE = "TourbillonMinotaure3_KA.wav"
 
 # --- Mages (11/12) : sons ---
-# Fichiers : Monstres/Mage/ ; un volume par son (bloc « Volumes des bruitages »). Pas de son quand
+# Fichiers : Monstres/Mage/Mage<type>/ ; un volume par son (bloc « Bruitages »). Pas de son quand
 # ils sont touchés (comme les fantômes). Rien ne frappe : aucun impact, aucun écho.
 #   déplacement : l'anneau d'air sous lui, aspiration pendant qu'il monte puis poussée ; joué quand
 #     l'animation de marche ARRIVE sur l'image IMAGE_SON_MARCHE_MAGE ; 4 variantes ; même son pour les 2 types ;
@@ -1092,57 +1203,42 @@ SON_TOURBILLON_MINOTAURE = "TourbillonMinotaure3_KA.wav"
 #     l'animation de la colonne, un par type : leurs durées diffèrent) ; volume sans baisse avec la
 #     distance (la colonne est sous le joueur) ; coupé en fondu (FONDU_SON_SCEAU_MAGE) si le mage
 #     meurt avant la fin (la colonne disparaît avec lui).
-SON_MARCHE_MAGE = tuple(f"MarcheMage_KC10_{k}.wav" for k in range(1, 5))
 IMAGE_SON_MARCHE_MAGE = 1               # image de la marche (0 à 3) où l'anneau d'air apparaît
-SON_SOUTIEN_MAGE = "SoutienMage_KC20.wav"
-SONS_SCEAU_MAGE = {1: "SceauMage1_KC23.wav", 3: "SceauMage3_KC23.wav"}
 FONDU_SON_SCEAU_MAGE = 100              # ms
 
 # --- Dragon (12/12) : vol et rugissement ---
-# Fichiers : Monstres/Dragon/Dragon1/ (phase 1), Dragon2/ (phase 2), Dragon1/Rugissement/.
+# Fichiers : Monstres/Dragon/Dragon1/ (phase 1), Dragon2/ (phase 2).
 # - vol : un son par coup d'aile, joué quand la marche ARRIVE sur l'image IMAGE_SON_VOL_DRAGON
 #   (ailes rabattues) ; 4 variantes au hasard ; un jeu de sons par phase (phase 2 plus grave).
 # - rugissement : la première fois qu'il détecte le joueur (AGRO_DRAGON), il s'arrête et joue
 #   l'animation Dragon_Rugissement.png avec ce son (une seule fois, en phase 1).
-SONS_VOL_DRAGON = {phase: tuple(f"VolDragon{phase}_KC32_{k}.wav" for k in range(1, 5)) for phase in (1, 2)}
 IMAGE_SON_VOL_DRAGON = 4                # image de la marche (0 à 5) où les ailes se rabattent
-SON_RUGISSEMENT_DRAGON = "RugissementDragon_C47.wav"
 # Phase 2 (17/12) : juste après la transition, il rugit encore (Dragon2/Rugissement/Dragon2_Rugissement.png,
 # mêmes poses, même SEQUENCE_RUGISSEMENT_DRAGON) avec ce son (3,14 s, le cri éclate toujours à 0,68 s).
-SON_RUGISSEMENT_DRAGON2 = "RugissementDragon2_C50.wav"
 # Transition phase 1 -> 2 (17/12) : joué au début de la transition (recette de la colonne KC74, à la taille du pilier).
-SON_TRANSITION_DRAGON = "TransitionDragon_KC105.wav"
 # Mort (17/12) : joué quand il meurt (début de Dragon_mort.png) ; KC108 + les échos de la salle
 # (murs, sol, voûte ; méthode des sources images, joueur supposé à 10 m), ≈ 4,5 s.
-SON_MORT_DRAGON = "MortDragon2_KC111.wav"
 # Battement d'ailes au contact (14/12), joué au début de l'attaque (le coup tombe à 0,30 s, image 2),
 # un son par phase. Les deux fichiers gardent leur écart de volume (phase 2 ≈ +5 dB : plus d'air,
-# plus long, avec les braises attisées) : un seul réglage, VOLUME_AILES_DRAGON.
-SON_AILES_DRAGON = {1: "AilesDragon1_KC40.wav", 2: "AilesDragon2_KC46.wav"}
+# plus long, avec les braises attisées) : un seul volume pour les deux (SON_AILES_DRAGON).
 # Traînée de flammes (14/12) : ronflement de flammes joué au départ du tir, calé sur la quantité de
 # feu dessinée (la phase 2 s'éteint plus tard : 16 morceaux). Les deux fichiers gardent leur écart
-# de volume (phase 2 ≈ +5 dB) : un seul réglage, VOLUME_TRAINEE_DRAGON. Si la tête touche le joueur
+# de volume (phase 2 ≈ +5 dB) : un seul volume pour les deux (SON_TRAINEE_DRAGON). Si la tête touche le joueur
 # ou un mur, le son s'éteint en fondu, aussi long que l'extinction de la traînée (ms).
-SON_TRAINEE_DRAGON = {1: "TraineeDragon1_KC52.wav", 2: "TraineeDragon2_KC56.wav"}
 FONDU_TRAINEE_DRAGON = {1: 600, 2: 1000}
 # Colonnes de feu (15/12) : joué quand CHAQUE colonne apparaît (3 colonnes, les sons se chevauchent).
 # 1,76 s calées sur la planche : bouillonnement (vraie lave : « lava-loop » d'Audionautics, CC-BY 3.0),
 # éruption à 1,00 s, la colonne tient jusqu'à 1,48 s puis s'éteint (silence à 1,73 s).
-SON_COLONNE_DRAGON2 = "ColonneDragon2_KC74.wav"
 # Boule de feu (15/12, phase 1 seulement) : joué au départ du tir ; volume calé sur l'opacité dessinée
 # (elle s'estompe dès 60 % de sa course, silence à 1,34 s). Si elle touche le joueur ou un mur, elle
 # disparaît d'un coup : le son s'éteint en fondu (ms). Pas de son d'impact.
-SON_BOULE_DRAGON = "BouleDragon1_KC58.wav"
 FONDU_BOULE_DRAGON = 100
 # Dragon touché (15/12) : joué à CHAQUE coup reçu (toutes les attaques du joueur), phase 1 et 2.
 # Frottement de la lame qui enfle (montée ≈ 70 ms) : pas d'impact, pas de cri.
-SON_TOUCHE_DRAGON = "ToucheDragon_KC81.wav"
 # Combustion (15/12, contact phase 1) : joué au lancement ; suit les flammes dessinées (5 images,
 # 0,75 s), puis la descente continue après la dernière image (-40 dB à 0,97 s).
-SON_COMBUSTION_DRAGON = "CombustionDragon1_KC85.wav"
 # Explosion de feu (15/12, contact phase 2) : joué au lancement ; flammes qui s'accumulent (images 3-6),
 # impact au début de l'image 7 (0,52 s ; dégâts à l'image 6), fumée qui se dissipe (-40 dB à 1,03 s).
-SON_EXPLOSION_DRAGON2 = "ExplosionDragon2_KC101.wav"
 IMAGES_RUGISSEMENT_DRAGON = 9           # 9 images de 160 × 103 (Dragon_Rugissement.png)
 # Ordre de lecture de la planche : (image, durée en s). Le son dure 2,98 s, l'animation est
 # allongée pour le suivre : il replie ses ailes (images 0 à 3), les rouvre à l'image 4 au moment
@@ -1153,25 +1249,14 @@ SEQUENCE_RUGISSEMENT_DRAGON = ((0, 0.12), (1, 0.12), (2, 0.18), (3, 0.24), (4, 0
                                (8, 0.22))                           # 2,73 s
 
 # --- Slimes (04/12) : sons des attaques et quand ils sont touchés, un par type ---
-# Fichiers : Monstres/Slime/Slime<type>/ (ToucheSlime_HD.wav : Monstres/Slime/, commun
-# aux slimes 1 à 3) ; un volume par son (bloc « Volumes des bruitages »).
+# Fichiers : Monstres/Slime/Slime<type>/ (ToucheSlime_HD.wav, commun aux slimes 1 à 3,
+# copié dans chacun) ; un volume par son (bloc « Bruitages »).
 #   vol du tir (types 3 et 4) : joué au départ, coupé en fondu (FONDU_SON_VOL) s'il
 #     touche le joueur ou un mur, s'éteint seul au bout de la course ;
 #   impact du tir : sur le joueur ou un mur (pas au bout de la course) ;
 #   touché : à chaque coup du joueur (épée, couteau, techniques, tirs spéciaux) ;
 #   attaque au contact : jouée au DÉBUT de l'animation (le fichier est calé dessus) ;
 #     types 1 et 2 : coup « collant », types 3 et 4 : le saut.
-SONS_VOL_SLIME = {3: "VolSlime3_P26.wav", 4: "VolSlime4_P29.wav"}
-VOLUMES_VOL_SLIME = {3: VOLUME_VOL_SLIME3, 4: VOLUME_VOL_SLIME4}
-SONS_IMPACT_SLIME = {3: "ImpactSlime3_I43.wav", 4: "ImpactSlime4_I46.wav"}
-VOLUMES_IMPACT_SLIME = {3: VOLUME_IMPACT_SLIME3, 4: VOLUME_IMPACT_SLIME4}
-SONS_TOUCHE_SLIME = {1: "ToucheSlime_HD.wav", 2: "ToucheSlime_HD.wav", 3: "ToucheSlime_HD.wav",
-                     4: "ToucheSlime4_HI.wav"}   # GH / GM 10 demi-tons plus graves (GH / GM trop aigus en jeu, 04/12)
-VOLUMES_TOUCHE_SLIME = {1: VOLUME_TOUCHE_SLIME, 2: VOLUME_TOUCHE_SLIME, 3: VOLUME_TOUCHE_SLIME,
-                        4: VOLUME_TOUCHE_SLIME4}
-SONS_ATTAQUE_SLIME = {1: "AtkSlime1_GS.wav", 2: "AtkSlime2_GR.wav", 3: "AtkSlime3_GV.wav", 4: "AtkSlime4_GY.wav"}
-VOLUMES_ATTAQUE_SLIME = {1: VOLUME_ATTAQUE_SLIME1, 2: VOLUME_ATTAQUE_SLIME2,
-                         3: VOLUME_ATTAQUE_SLIME3, 4: VOLUME_ATTAQUE_SLIME4}
 
 # --- Tirs spéciaux : un TRIO de sons par tir (02/12) ---
 # (chargement T, vol du projectile P, impact I), qui s'enchaînent comme un
@@ -1181,20 +1266,13 @@ VOLUMES_ATTAQUE_SLIME = {1: VOLUME_ATTAQUE_SLIME1, 2: VOLUME_ATTAQUE_SLIME2,
 #     touche un monstre ou un mur. L'éclair rejoue I à chaque saut du ricochet.
 #   éventail, couronne : P est joué UNE fois pour toute la volée (le son est
 #     déjà fait de plusieurs lames) et jamais coupé ; I à chaque lame qui touche.
-# Fichiers : Armure_normale/AtaquesDistance/AtkDistanceSpé1 à 4/ (communs aux 3 armures)
-SONS_TIRS = {
-    "comete":   ("Comete_T1.wav",    "Comete_P1.wav",    "Comete_I9.wav"),
-    "eclair":   ("Eclair_T6.wav",    "Eclair_P6.wav",    "Eclair_I15.wav"),
-    "eventail": ("Eventail_T1.wav",  "Eventail_P10.wav", "Eventail_I18.wav"),
-    "couronne": ("Couronne_T12.wav", "Couronne_P10.wav", "Couronne_I18.wav"),
-}
+# Fichiers : Armure_normale/AttaquesDistance/AtkDistanceSpé1 à 4/ (communs aux 3 armures)
 FONDU_SON_VOL = 30                # ms : durée du fondu qui coupe le son du vol
 
 # --- Cri du joueur quand il est touché ---
-# Fichier rangé dans Sprites/ (cherché par son nom, comme les bruitages) :
-# Armure_normale/DeplacementsEtActions/CriTouche.wav ("01. damage grunt male"
+# Fichier (cherché par son nom, comme les bruitages) :
+# Armure_normale/DeplacementsEtActions/Autre/CriTouche.wav ("01. damage grunt male"
 # de VoiceBosch, CC-BY-SA 4.0, 1 demi-ton plus grave et raccourci à 0,3 s : version AZ).
-SON_TOUCHE = "CriTouche.wav"
 # Écart minimal entre deux cris (s) : plusieurs coups rapprochés (monstres
 # groupés, colonnes) ne donnent qu'un cri, au lieu d'un cri haché.
 ECART_CRIS_TOUCHE = 0.4
@@ -1202,8 +1280,7 @@ ECART_CRIS_TOUCHE = 0.4
 # --- Action impossible (version BJ : double toc sourd, 0,23 s) ---
 # Joué quand une action ne peut pas se faire : S sans couteau, technique sans
 # assez de PM, D / F alors que la jauge est pleine, la réserve vide ou qu'il
-# est pétrifié. Fichier : Armure_normale/DeplacementsEtActions/ActionImpossible.wav
-SON_IMPOSSIBLE = "ActionImpossible.wav"
+# est pétrifié. Fichier : Armure_normale/DeplacementsEtActions/Autre/ActionImpossible.wav
 # Écart minimal entre deux « toc » (s) : touche S ou A + chiffre gardée
 # enfoncée = un toc toutes les ECART_IMPOSSIBLE s, pas un à chaque image.
 ECART_IMPOSSIBLE = 0.5
@@ -1218,8 +1295,6 @@ VITESSE_SOIN = 30
 # note toutes les DUREE_NOTE_POTION s), donc la durée du soin.
 #   vie  : "SoinVie_CG"  (mélodie nette)  ou "SoinVie_CU"  (mélodie plus fondue)
 #   mana : "SoinMana_CH" (mélodie nette)  ou "SoinMana_CV" (mélodie plus fondue)
-SON_POTION_VIE = "SoinVie_CG"
-SON_POTION_MANA = "SoinMana_CH"
 NB_SONS_POTION = 12               # fichiers par son (12 notes = 1,8 s = 54 points à 30 /s)
 DUREE_NOTE_POTION = 0.15          # s entre deux notes (= une phase du clignotement)
 # Clignotement pendant le soin : phases de PERIODE_CLIGNOTEMENT_SOIN s,
