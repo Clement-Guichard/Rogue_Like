@@ -43,6 +43,7 @@ def empaqueter():
                     "--title", "Rogue Like",
                     "--template", DOSSIER_WEB / "page.tmpl", COPIE], check=True, cwd=COPIE)
     shutil.copytree(COPIE / "build" / "web", SITE)
+    shutil.copy(DOSSIER_WEB / "sons.js", SITE)
 
 
 def tester():

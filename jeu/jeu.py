@@ -7,6 +7,7 @@ Organisation du dossier jeu/ :
   commandes.py   touches de chaque action
   images.py      chargement des images
   sons.py        bruitages et musiques
+  mixeur_web.py  les sons dans la version navigateur
   interface.py   bande du haut, bouton pause et écrans de fin
   menu.py        fenêtre de lancement, difficulté, pause et règles
   niveau/        grille, génération aléatoire, classe Etage
@@ -270,18 +271,18 @@ class Jeu:
     def mettre_en_pause(self):
         """Fige la partie et ses bruitages ; la musique continue."""
         self.etat = "pause"
-        pygame.mixer.pause()
+        sons.mixer.pause()
 
     def reprendre(self):
         """Fin de la pause. Le clic sur le bouton ne doit pas donner un coup d'épée."""
         self.etat = "jeu"
-        pygame.mixer.unpause()
+        sons.mixer.unpause()
         self.joueur.ignorer_appuis_en_cours()
 
     def retour_accueil(self):
         """Abandonne la partie et revient à la fenêtre de lancement, sans aucun son."""
-        pygame.mixer.unpause()
-        pygame.mixer.stop()
+        sons.mixer.unpause()
+        sons.mixer.stop()
         self.etage.arreter_sons()
         sons.jouer_musique(None)
         self.etat = "menu"

@@ -12,6 +12,11 @@ import pygame
 from config import (DOSSIER_RESSOURCES, NAVIGATEUR, NB_CANAUX_SONS, DISTANCE_SON_PLEIN,
                     DISTANCE_SON_BORD, POIDS_SON_BORD)
 
+if NAVIGATEUR:
+    import mixeur_web as mixer
+else:
+    mixer = pygame.mixer
+
 _CHARGES = {}          # nom de fichier -> pygame.mixer.Sound (ou None si impossible)
 _musique_en_cours = None   # Son de la musique qui joue (pour ne pas la relancer)
 _DERNIERE_VARIANTE = {}    # tuple de variantes -> la dernière jouée (pour ne pas la répéter)
@@ -32,13 +37,13 @@ def charger(nom):
     """Le Sound du fichier `nom` (voir trouver), ou None."""
     if nom not in _CHARGES:
         son = None
-        if pygame.mixer.get_init():                 # None : pas de son sur cet ordinateur
-            if pygame.mixer.get_num_channels() < NB_CANAUX_SONS:
-                pygame.mixer.set_num_channels(NB_CANAUX_SONS)
+        if mixer.get_init():                        # None : pas de son sur cet ordinateur
+            if mixer.get_num_channels() < NB_CANAUX_SONS:
+                mixer.set_num_channels(NB_CANAUX_SONS)
             chemin = trouver(nom)
             if chemin:
                 try:
-                    son = pygame.mixer.Sound(str(chemin))
+                    son = mixer.Sound(str(chemin))
                 except pygame.error:
                     son = None
         _CHARGES[nom] = son
@@ -88,20 +93,20 @@ def jouer_musique(musique, boucle=True):
     """Joue la musique `musique` (un Son, ou None pour le silence), en boucle ou
     une seule fois. Si elle est déjà en cours, elle continue sans être relancée.
 
-    pygame.mixer.music lit le fichier au fur et à mesure et n'occupe pas les
+    mixer.music lit le fichier au fur et à mesure et n'occupe pas les
     canaux des bruitages."""
     global _musique_en_cours
-    if musique == _musique_en_cours or not pygame.mixer.get_init():
+    if musique == _musique_en_cours or not mixer.get_init():
         return
     _musique_en_cours = musique
     chemin = trouver(musique.fichier) if musique else None
     if chemin is None:
-        pygame.mixer.music.stop()
+        mixer.music.stop()
         return
     try:
-        pygame.mixer.music.load(str(chemin))
-        pygame.mixer.music.set_volume(musique.volume)
-        pygame.mixer.music.play(-1 if boucle else 0)
+        mixer.music.load(str(chemin))
+        mixer.music.set_volume(musique.volume)
+        mixer.music.play(-1 if boucle else 0)
     except pygame.error:
         pass
 
@@ -109,11 +114,11 @@ def jouer_musique(musique, boucle=True):
 def baisser_musique(part):
     """Règle la musique en cours à `part` (de 0 à 1) de son volume habituel,
     pour l'éteindre peu à peu."""
-    if pygame.mixer.get_init() and _musique_en_cours:
-        pygame.mixer.music.set_volume(_musique_en_cours.volume * max(0.0, part))
+    if mixer.get_init() and _musique_en_cours:
+        mixer.music.set_volume(_musique_en_cours.volume * max(0.0, part))
 
 
 def musique_finie():
     """Vrai quand la musique jouée une seule fois est terminée. Sans carte son,
     toujours vrai : il n'y a rien à attendre."""
-    return not pygame.mixer.get_init() or not pygame.mixer.music.get_busy()
+    return not mixer.get_init() or not mixer.music.get_busy()
