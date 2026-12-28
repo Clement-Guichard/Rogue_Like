@@ -1,78 +1,65 @@
-"""Escaliers et portes : où les poser, et où se trouvent-ils en pixels.
+"""Escaliers et portes : où les poser, et leur position en pixels.
 
-Ce fichier n'utilise pas Pygame (que des nombres et des tuples) : on peut le
-tester sans ouvrir de fenêtre, comme generation.py et grille.py.
+  - Côté d'ouverture ("bas", "haut", "gauche", "droite") : celui des premières marches
+    ou de l'ouverture de la porte, qui donne sur le sol. Le côté opposé est collé au mur.
+  - Sens du joueur ("dos", "face", "droite", "gauche") : celui de sa marche. Un escalier
+    ouvert en bas est pris en marchant vers le haut, donc de dos.
 
-Vocabulaire :
-  - côté d'ouverture d'un escalier ou d'une porte : "bas", "haut", "gauche"
-    ou "droite". C'est le côté des premières marches (ou de l'ouverture de
-    la porte), donc celui qui donne sur le sol. Le côté opposé est collé au
-    mur. Les images portent ce nom : Escalier_OuvertBas.png, etc.
-  - sens du joueur : "dos", "face", "droite", "gauche" (celui de sa marche).
-
-Un escalier est un carré de TAILLE_ESCALIER px (40) posé dans un bloc de
-3 × 3 cases (45 px), le fond collé à une rangée de mur. Le joueur entre
-toujours par les marches : un escalier ouvert en bas est pris en marchant
-vers le haut (de dos), etc.
+Un escalier est posé dans un bloc de 3 × 3 cases.
 """
 
 from config import MUR, TAILLE_CASE, TAILLE_ESCALIER
 
-# Direction (dx, dy) vers laquelle regarde l'ouverture (y vers le bas de l'écran).
+# Direction (dx, dy) de chaque côté d'ouverture ; y descend
 DIRECTIONS = {"bas": (0, 1), "haut": (0, -1), "gauche": (-1, 0), "droite": (1, 0)}
-# Sens de marche du joueur qui entre dans un escalier ouvert de ce côté.
+# Sens de marche du joueur qui entre dans un escalier, selon son côté d'ouverture
 SENS_ENTREE = {"bas": "dos", "haut": "face", "gauche": "droite", "droite": "gauche"}
-# Côté d'ouverture de la porte d'où il sort en marchant dans ce sens
-# (en marchant vers la droite, il sort d'une porte ouverte à droite,
-# creusée dans un mur à sa gauche).
+# Côté d'ouverture de la porte d'où sort un joueur qui marche dans ce sens
 PORTE_POUR_SENS = {"dos": "haut", "face": "bas", "droite": "droite", "gauche": "gauche"}
-# Porte d'arrivée : le point d'arrivée du joueur peut reculer d'au plus RECUL_PORTE_MAX cases
-# pour que la porte soit creusée dans un vrai mur (voir adosser_porte).
+# Distances maximales, en cases, pour trouver un mur où creuser la porte : derrière le joueur
+# (voir adosser_porte), sinon dans toutes les directions (voir generation.portes_proches)
 RECUL_PORTE_MAX = 12
-# Sinon, on cherche le mur le plus proche dans toutes les directions, à au plus
-# RAYON_PORTE_MAX cases de chemin (voir generation.portes_proches).
 RAYON_PORTE_MAX = 40
 
-PROFONDEUR_ENTREE = 36    # px : du fond de l'escalier jusqu'au nez de la 1re marche
-PROFONDEUR_PORTE = 40     # px de la porte (affichée x2) posés sur le mur : toute la porte (linteau au fond)
-LONGUEUR_PORTE = 52       # px de la porte le long du mur
-SEUIL_PORTE = 0           # px de la porte sur le sol (8 avec l'ancienne porte à seuil, archivée)
-# Position finale du joueur après sa sortie de la porte (voir placement_porte) :
-# assez loin du mur pour être hors de sa marge de collision (MARGE_MURS = 10 px).
-RECUL_PIEDS_FACE = 23     # porte dans un mur au-dessus : pieds 23 px sous le bord du mur
-RECUL_PIEDS_DOS = 11      # porte dans un mur au-dessous : pieds 11 px au-dessus du bord
-RECUL_CENTRE_COTE = 22    # porte dans un mur à côté : centre de la hitbox à 22 px du bord
-PROFONDEUR_VUE = 25       # cases regardées devant un escalier pour mesurer la place
+# Dimensions des dessins, en px
+PROFONDEUR_ENTREE = 36    # du fond de l'escalier au nez de la 1re marche
+PROFONDEUR_PORTE = 40     # partie de la porte posée sur le mur
+LONGUEUR_PORTE = 52       # le long du mur
+SEUIL_PORTE = 0           # partie de la porte posée sur le sol
+
+# Position du joueur sorti de la porte, en px depuis le bord du mur : hors de sa marge de
+# collision (MARGE_MURS)
+RECUL_PIEDS_FACE = 23     # pieds, mur au-dessus
+RECUL_PIEDS_DOS = 11      # pieds, mur au-dessous
+RECUL_CENTRE_COTE = 22    # centre de la hitbox, mur à côté
+
+PROFONDEUR_VUE = 25       # cases regardées devant un escalier (voir place_devant)
 
 
 def perpendiculaire(direction):
-    """Direction à angle droit : sert à parcourir la largeur d'un bloc."""
+    """Direction à angle droit, pour parcourir la largeur d'un bloc."""
     dx, dy = direction
     return -dy, dx
 
 
 def axes_porte(sens):
-    """Pour un joueur qui sort d'une porte en marchant dans le sens `sens` :
-    (dx, dy) = sa direction de marche, (px, py) = la direction le long du mur."""
+    """Pour un joueur qui sort d'une porte dans le sens `sens` : sa direction de marche,
+    et la direction le long du mur."""
     direction = DIRECTIONS[PORTE_POUR_SENS[sens]]
     return direction, perpendiculaire(direction)
 
 
 def est_roche(grille, x, y):
-    """Vrai si la case (x, y) est du mur. Hors de la grille, c'est de la
-    roche aussi : le bord de la carte compte comme un mur."""
+    """Vrai si la case (x, y) est du mur ou hors de la grille."""
     return not (0 <= x < len(grille[0]) and 0 <= y < len(grille)) or grille[y][x] == MUR
 
 
 def rect_escalier(case, cote):
-    """Rectangle (x, y, largeur, hauteur) de l'escalier en pixels.
-
-    `case` est le centre de son bloc de 3 × 3 cases. Le fond de l'escalier
-    est posé sur la limite entre le bloc et la rangée de mur ; dans l'autre
-    sens, il est centré sur la case."""
+    """Rectangle (x, y, largeur, hauteur) de l'escalier en pixels. `case` est le centre de
+    son bloc de 3 × 3 cases ; son fond touche le mur, et il est centré dans l'autre sens."""
     x, y = case
     t = TAILLE_ESCALIER
-    milieu_x = x * TAILLE_CASE + TAILLE_CASE // 2 - t // 2     # centré sur la case
+    milieu_x = x * TAILLE_CASE + TAILLE_CASE // 2 - t // 2
     milieu_y = y * TAILLE_CASE + TAILLE_CASE // 2 - t // 2
     if cote == "bas":                      # mur au-dessus
         return milieu_x, (y - 1) * TAILLE_CASE, t, t
@@ -84,8 +71,8 @@ def rect_escalier(case, cote):
 
 
 def zone_declenchement(rect, cote):
-    """Partie de l'escalier au-delà du nez de la 1re marche. L'animation de
-    disparition commence quand le pied du joueur y entre (voir point_avant)."""
+    """Partie de l'escalier où l'animation de disparition commence, dès que le pied du
+    joueur y entre (voir point_avant)."""
     x, y, l, h = rect
     p = PROFONDEUR_ENTREE
     if cote == "bas":
@@ -98,9 +85,7 @@ def zone_declenchement(rect, cote):
 
 
 def point_avant(hitbox, sens):
-    """Point de la hitbox qui touche la 1re marche en premier : le milieu de
-    ses pieds en montant ou en descendant, le bord avant de côté.
-    `hitbox` : n'importe quel objet avec left, right, centerx, bottom (Rect)."""
+    """Point de la hitbox qui touche la 1re marche en premier."""
     if sens in ("dos", "face"):
         return hitbox.centerx, hitbox.bottom - 1
     if sens == "droite":
@@ -111,25 +96,17 @@ def point_avant(hitbox, sens):
 # --- Choix de l'escalier ---
 
 def choisir_escalier(grille, distances):
-    """Choisit la case et le côté d'ouverture de l'escalier.
+    """Choisit la case et le côté d'ouverture de l'escalier. Parmi les emplacements
+    possibles, on prend le plus loin du départ ; à égalité (dans un coin), celui dont les
+    marches donnent sur la zone la plus large.
 
-    Règles :
-      1. le bloc de 3 × 3 cases de l'escalier est du sol ;
-      2. la rangée de 3 cases derrière lui est du mur (escalier collé au mur ;
-         dans un coin, il touche aussi un mur sur le côté) ;
-      3. devant les marches, 3 rangées de 3 cases sont du sol ACCESSIBLE
-         (dans `distances`) : on peut toujours entrer par les marches ;
-      4. parmi ces emplacements, le plus loin du départ (en chemin) ;
-      5. s'il y a plusieurs côtés possibles à cet endroit (un coin), les
-         marches regardent vers la zone la plus large (voir place_devant).
-    Renvoie (case, côté). S'il n'y a aucun emplacement contre un mur (cela
-    ne devrait pas arriver), on revient à l'ancienne règle : la case la plus
-    loin, l'escalier ouvert vers la zone la plus large.
+    Un emplacement est possible si :
+      1. la rangée de 3 cases derrière l'escalier est du mur ;
+      2. son bloc de 3 × 3 cases est du sol ;
+      3. les 3 rangées devant ses marches sont accessibles (dans `distances`).
+    Le test le moins coûteux, qui élimine presque toutes les cases, est fait en premier.
 
-    Les trois règles sont testées de la moins chère à la plus chère (3 cases,
-    puis 9, puis 9) : « and » s'arrête au premier Faux, et presque toutes les
-    cases échouent dès la première (elles ne sont pas à 2 cases d'un mur).
-    """
+    S'il n'y en a aucun, on prend la case la plus loin."""
     def est_sol(x, y):
         return not est_roche(grille, x, y)
 
@@ -144,7 +121,7 @@ def choisir_escalier(grille, distances):
                             for i in (2, 3, 4) for j in (-1, 0, 1))):
                 candidats.append((distance, place_devant(est_sol, (x, y), cote), (x, y), cote))
     if candidats:
-        # max compare d'abord la distance, puis la place devant les marches.
+        # max compare la distance, puis la place devant les marches
         _, _, case, cote = max(candidats)
         return case, cote
     case = max(distances, key=distances.get)
@@ -153,9 +130,8 @@ def choisir_escalier(grille, distances):
 
 
 def place_devant(est_sol, case, cote):
-    """Place libre devant les marches : sur une bande de 5 cases de large,
-    nombre de cases de sol devant le bloc, chaque colonne s'arrêtant au
-    premier mur (au plus PROFONDEUR_VUE cases)."""
+    """Nombre de cases de sol devant les marches, sur une bande de 5 cases de large, chaque
+    colonne s'arrêtant au premier mur."""
     (x, y), (ox, oy) = case, DIRECTIONS[cote]
     px, py = perpendiculaire((ox, oy))
     total = 0
@@ -170,9 +146,7 @@ def place_devant(est_sol, case, cote):
 # --- Porte d'arrivée ---
 
 def espace(depart, sens, largeur, hauteur, marge):
-    """Nombre de cases de la zone jouable devant la case `depart` dans le
-    sens de marche `sens`, jusqu'à son bord (la zone jouable va de `marge` à
-    largeur - marge : au-delà, c'est la roche du bord de la carte)."""
+    """Nombre de cases de la zone jouable devant `depart` dans le sens de marche `sens`."""
     dx, dy = DIRECTIONS[PORTE_POUR_SENS[sens]]
     x, y = depart
     n = 0
@@ -182,12 +156,9 @@ def espace(depart, sens, largeur, hauteur, marge):
 
 
 def choisir_sens_sortie(depart, sens, largeur, hauteur, marge):
-    """Sens dans lequel il sortira de la porte (règle de Clément, 28/11) :
-    de préférence le même que quand il a pris l'escalier, SAUF si c'est la
-    direction où il y a le moins d'espace (il foncerait vers le bord tout
-    proche) : il sort alors dans la direction où il y en a le plus.
-    min / max sur un dictionnaire avec key=espaces.get : la clé (le sens)
-    dont la valeur (l'espace) est la plus petite / la plus grande."""
+    """Sens dans lequel le joueur sortira de la porte : le même que quand il a pris
+    l'escalier, sauf s'il a alors le moins de place devant lui. Il sort dans ce cas du côté
+    où il en a le plus."""
     espaces = {s: espace(depart, s, largeur, hauteur, marge) for s in PORTE_POUR_SENS}
     if espaces[sens] == min(espaces.values()):
         return max(espaces, key=espaces.get)
@@ -195,54 +166,43 @@ def choisir_sens_sortie(depart, sens, largeur, hauteur, marge):
 
 
 def adosser_porte(grille, depart, sens):
-    """Point d'arrivée reculé jusqu'au mur qui est DERRIÈRE le joueur, pour
-    que la porte soit creusée dans ce mur (et pas dans un bloc posé au milieu
-    du sol). Renvoie la nouvelle case de départ, ou None s'il n'y a pas
-    de mur à moins de RECUL_PORTE_MAX cases derrière lui.
+    """Case de départ reculée jusqu'au mur qui est derrière le joueur, pour y creuser la
+    porte, ou None s'il n'y a pas de mur à moins de RECUL_PORTE_MAX cases.
 
-    On regarde les 3 voies du milieu de la porte (elle fait 52 px, un peu
-    plus de 3 cases) et, sur chacune, la distance de la première case de
-    roche derrière le départ. On garde la PLUS GRANDE : le devant du bloc de
-    la porte (2 cases derrière le départ, voir mur_derriere) arrive au fond
-    du mur, l'ouverture de la porte est dégagée sur toute sa largeur. Là où
-    le mur avance un peu plus, la roche recouvre simplement le bloc.
-    Hors de la grille, c'est de la roche (voir est_roche)."""
-    (dx, dy), (px, py) = axes_porte(sens)             # sens de marche, le long du mur
+    On mesure la distance du mur sur les 3 voies du milieu de la porte et on garde la plus
+    grande : l'ouverture est ainsi dégagée sur toute sa largeur."""
+    (dx, dy), (px, py) = axes_porte(sens)
     x, y = depart
     distances = []
     for j in (-1, 0, 1):
-        # next(…, None) : la première distance i où il y a de la roche, None si aucune.
         i = next((i for i in range(1, RECUL_PORTE_MAX + 3)
                   if est_roche(grille, x - i * dx + j * px, y - i * dy + j * py)), None)
         if i is None:
             return None
         distances.append(i)
-    recul = max(distances) - 2                        # le mur arrive à 2 cases derrière lui
+    recul = max(distances) - 2          # le mur doit être 2 cases derrière lui
     if recul < 0:
         return None
     return x - recul * dx, y - recul * dy
 
 
 def porte_possible(grille, case, sens):
-    """Vrai si une porte peut être creusée juste derrière `case`, pour un
-    joueur qui en sort en marchant dans le sens `sens` : sur les 3 voies du
-    milieu de la porte, de la roche 2 cases derrière (le mur), et du sol sur
-    la case derrière, la case elle-même et les deux devant (pour sortir)."""
+    """Vrai si une porte peut être creusée derrière `case`, pour un joueur qui en sort dans
+    le sens `sens` : sur 3 voies, de la roche 2 cases derrière, et du sol sur les 4 cases
+    suivantes."""
     (dx, dy), (px, py) = axes_porte(sens)
     x, y = case
     for j in (-1, 0, 1):
         for i in (2, 1, 0, -1, -2):                   # i > 0 : derrière ; i < 0 : devant
             roche = est_roche(grille, x - i * dx + j * px, y - i * dy + j * py)
-            if roche != (i == 2):                     # roche en i = 2, sol partout ailleurs
+            if roche != (i == 2):
                 return False
     return True
 
 
 def mur_derriere(depart, sens):
-    """Cases de roche à poser derrière le point d'arrivée, pour y creuser la
-    porte : un bloc de 3 cases d'épaisseur (la porte s'enfonce de 32 px) sur
-    5 de long (la porte en fait 52), à 2 cases du départ, du côté opposé au
-    sens de marche."""
+    """Cases de roche à poser derrière le point d'arrivée, pour y creuser la porte : un
+    bloc de 3 cases d'épaisseur sur 5 de long."""
     (dx, dy), (px, py) = axes_porte(sens)
     x, y = depart
     return [(x - i * dx + j * px, y - i * dy + j * py) for i in (2, 3, 4) for j in range(-2, 3)]
@@ -251,14 +211,10 @@ def mur_derriere(depart, sens):
 def recaler_depart(depart, sens, largeur, hauteur, marge, passage):
     """Point d'arrivée, reculé si besoin pour qu'il reste un passage devant la porte.
 
-    Le joueur arrive là où il a pris l'escalier de l'étage du dessus, en
-    marchant dans le même sens. Si cet escalier était dos au bord de la
-    carte, il arrive face à ce même bord, et le bloc de la porte est derrière
-    lui : entre les deux, le couloir peut être plus étroit que `passage`
-    cases, et le nettoyage de la génération le reboucherait (le joueur serait
-    emmuré). On le recule alors d'une case à la fois, jusqu'à ce que les
-    `passage` cases qui vont du pied du bloc vers l'avant soient dans la
-    zone jouable (entre `marge` et le bord moins `marge`)."""
+    Le joueur arrive là où il a pris l'escalier, en marchant dans le même sens. Si cet
+    escalier était dos au bord de la carte, il se retrouve entre ce bord et la porte, dans
+    un couloir que le nettoyage de la génération pourrait reboucher. On le recule donc
+    jusqu'à ce que `passage` cases soient libres devant la porte."""
     dx, dy = DIRECTIONS[PORTE_POUR_SENS[sens]]
     x, y = depart
     def dedans(cx, cy):
@@ -269,14 +225,12 @@ def recaler_depart(depart, sens, largeur, hauteur, marge, passage):
 
 
 def placement_porte(depart, sens, demi_hauteur_hitbox):
-    """Où dessiner la porte, et où se tient le joueur quand il en est sorti.
+    """Où dessiner la porte, et où se tient le joueur quand il en est sorti :
+      cote   : côté d'ouverture de la porte
+      coin   : coin haut-gauche de son image
+      centre : centre de la hitbox du joueur
 
-    Le bord du mur (posé par mur_derriere) est à 1,5 case du centre de la
-    case de départ. Renvoie un dictionnaire :
-      cote   : côté d'ouverture de la porte (nom de son image) ;
-      coin   : coin haut-gauche de l'image de la porte (affichée x2) ;
-      centre : centre de la hitbox du joueur à la fin de l'apparition.
-    """
+    Le mur (voir mur_derriere) est à 1,5 case du centre de la case de départ."""
     x, y = depart
     cx = x * TAILLE_CASE + TAILLE_CASE / 2
     cy = y * TAILLE_CASE + TAILLE_CASE / 2

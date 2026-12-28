@@ -1,0 +1,140 @@
+<!DOCTYPE html><html lang="fr"><meta charset="UTF-8"><script src="{{cookiecutter.cdn}}pythons.js" type=module id="site" data-python="python{{cookiecutter.PYBUILD}}" data-LINES=42 data-COLUMNS=132 data-os="snd,gui" async defer>#<!--
+
+# Page web du jeu, d'après le modèle « default.tmpl » de pygbag 0.9.3.
+# Cette 1re partie est du Python : elle est exécutée dans le navigateur, une fois le
+# moteur chargé. Elle télécharge le jeu, attend un clic, puis lance main.py.
+
+import asyncio
+import platform
+import sys
+from pathlib import Path
+
+
+async def custom_site():                    # nom imposé par pygbag
+    import embed
+
+    platform.window.transfer.hidden = True
+    message = platform.window.infobox
+    message.innerText = "Chargement du jeu…"
+
+    dossier = Path("/data/data/{{cookiecutter.archive}}")
+    dossier.mkdir()
+
+    # itch.io n'accepte pas les .tar.gz : le jeu y est lu dans l'autre archive.
+    if platform.window.location.host.find(".itch.zone") > 0:
+        import zipfile
+        async with platform.fopen("{{cookiecutter.archive}}.apk", "rb") as archive:
+            with zipfile.ZipFile(archive) as contenu:
+                contenu.extractall(dossier.as_posix())
+    else:
+        import tarfile
+        async with platform.fopen("{{cookiecutter.archive}}.tar.gz", "rb") as archive:
+            with tarfile.open(fileobj=archive, mode="r:gz") as contenu:
+                contenu.extractall(path=dossier.as_posix(), filter="tar")
+
+    platform.run_main(PyConfig, loaderhome=dossier / "assets", loadermain=None)
+    while embed.counter() < 0:
+        await asyncio.sleep(.1)
+
+    # Un navigateur n'autorise le son qu'après une action du joueur.
+    main = dossier / "assets" / "main.py"
+    __import__(__name__).__file__ = main
+    message.innerText = "Cliquez pour jouer"
+    while not platform.window.MM.UME:
+        await asyncio.sleep(.1)
+    message.innerText = "Préparation du donjon…"
+
+    await TopLevel_async_handler.start_toplevel(platform.shell, console=window.python.config.debug)
+    __import__(__name__).__file__ = main
+    await shell.source(main)
+
+    # Atteint dès que le jeu a commencé : sa boucle tourne ensuite en parallèle.
+    message.style.display = "none"
+    platform.window.canvas.style.visibility = "visible"
+    platform.window.window_resize()
+    platform.window.canvas.focus()
+    shell.interactive()
+
+asyncio.run(custom_site())
+
+# BEGIN BLOCK
+# Ne pas modifier ces lignes : elles séparent le Python (au-dessus) du HTML (au-dessous).
+# --></script><head><!--
+--><script type="application/javascript">
+// END BLOCK
+
+// Réglages lus par pygbag
+config = {
+    xtermjs : "{{cookiecutter.xtermjs}}",
+    _sdl2 : "canvas",
+    user_canvas : 0,
+    user_canvas_managed : 0,
+    gui_divider : 1,
+    ume_block : {{cookiecutter.ume_block}},
+    can_close : {{cookiecutter.can_close}},
+    archive : "{{cookiecutter.archive}}",
+    gui_debug : 2,
+    cdn : "{{cookiecutter.cdn}}",
+    autorun : {{cookiecutter.autorun}},
+    PYBUILD : "{{cookiecutter.PYBUILD}}",
+    fb_ar : 16 / 9,
+    fb_width : "{{cookiecutter.width}}",
+    fb_height : "{{cookiecutter.height}}"
+}
+</script>
+
+    <title>{{cookiecutter.title}}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="favicon.png">
+
+    <style>
+        body { margin: 0; overflow: hidden; background: #0c0a0f; color: #ebebeb; font-family: Georgia, serif; }
+
+        /* Ni bordure ni marge intérieure : la position de la souris serait fausse. */
+        canvas.emscripten { position: absolute; inset: 0; margin: auto; border: 0; padding: 0; outline: none; }
+        #canvas { visibility: hidden; }
+
+        #accueil { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 24px;
+                   align-items: center; justify-content: center; text-align: center; pointer-events: none; }
+        #accueil h1 { margin: 0; font-size: 64px; font-weight: normal; color: #e8be5c; }
+        #infobox { font-size: 26px; }
+        #transfer { font-size: 18px; }
+        #progress { width: 300px; height: 14px; accent-color: #e8be5c; }
+        #accueil p { margin: 0; font-size: 16px; color: #a89c90; }
+    </style>
+</head>
+
+<body>
+    <div id="accueil">
+        <h1>{{cookiecutter.title}}</h1>
+        <div id="infobox">Chargement…</div>
+        <div id="transfer">
+            <div id="status"></div>
+            <progress value="0" max="100" id="progress"></progress>
+        </div>
+        <p>Se joue au clavier et à la souris, sur ordinateur.</p>
+    </div>
+
+    <canvas class="emscripten" id="canvas" width="1" height="1" tabindex="1"
+            oncontextmenu="event.preventDefault()"></canvas>
+
+    <!-- Éléments attendus par pygbag, inutiles ici -->
+    <canvas class="emscripten" id="canvas3d" width="1" height="1" hidden></canvas>
+    <div id="pyconsole" hidden><div id="terminal"></div></div>
+    <div id="system" hidden></div>
+    <div id="info" hidden></div>
+    <div id="box" hidden></div>
+
+    <script type="application/javascript">
+    // Le jeu capte toutes les touches : on laisse au navigateur les siennes (F11 : plein écran…).
+    window.addEventListener("keydown", (e) => {
+        if (["F5", "F11", "F12"].includes(e.key) || e.ctrlKey || e.metaKey) e.stopImmediatePropagation()
+    }, true)
+
+    // Fonctions attendues par pygbag
+    function custom_onload(debug_hidden) {}
+    function custom_prerun() {}
+    function custom_postrun() {}
+    </script>
+</body>
+</html>

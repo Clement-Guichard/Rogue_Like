@@ -1,4 +1,4 @@
-"""Les monstres : une classe de base (monstre.py), puis un fichier par type.
+"""Les monstres : une classe de base (monstre.py), puis un fichier par espèce.
 
 Monstre        monstre.py     ce que TOUS les monstres savent faire
 ├── Slime      slime.py       classe 1, 4 types
@@ -7,22 +7,19 @@ Monstre        monstre.py     ce que TOUS les monstres savent faire
 ├── Squelette  squelette.py   classe 2, 4 types
 ├── Minotaure  minotaure.py   classe 3, 3 types
 ├── Mage       mage.py        classe 3, 2 types (1 et 3)
-└── Dragon     dragon.py      classe 4, 1 type (dernier étage seulement)
+└── Dragon     dragon.py      classe 4, 2 phases (salle du dragon seulement)
 
-Ajouter une espèce : copier un de ces fichiers, remplir la fiche (constantes
+Pour ajouter une espèce : écrire sa classe sur le modèle des autres (constantes
 dans config.py, images dans images.py), puis l'ajouter à ESPECES ci-dessous.
-Les apparitions (apparitions.py) la prendront en compte d'après sa CLASSE.
 """
 
-from jeu.entites.monstres.basilic import Basilic
-from jeu.entites.monstres.dragon import Dragon
-from jeu.entites.monstres.fantome import Fantome
-from jeu.entites.monstres.mage import Mage
-from jeu.entites.monstres.minotaure import Minotaure
-from jeu.entites.monstres.monstre import Monstre, separer_monstres
-from jeu.entites.monstres.slime import Slime
-from jeu.entites.monstres.squelette import Squelette
+from entites.monstres.basilic import Basilic
+from entites.monstres.dragon import Dragon
+from entites.monstres.fantome import Fantome
+from entites.monstres.mage import Mage
+from entites.monstres.minotaure import Minotaure
+from entites.monstres.slime import Slime
+from entites.monstres.squelette import Squelette
 
-# Toutes les espèces de monstres. Les apparitions les répartissent selon
-# leur attribut CLASSE.
+# Les espèces que les apparitions (apparitions.py) répartissent selon leur CLASSE
 ESPECES = (Slime, Basilic, Fantome, Squelette, Minotaure, Mage, Dragon)

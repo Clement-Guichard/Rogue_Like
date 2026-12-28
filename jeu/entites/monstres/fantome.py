@@ -1,11 +1,7 @@
-"""Fantôme (classe 2), 3 types : gris, noir, gros noir (sprGhost1 à 3).
-Le gros noir lance un rayon rouge (sprAtkGhost3).
-Il flotte : le décalage des pieds, calculé automatiquement par Monstre, le
-fait planer au-dessus de sa hitbox.
+"""Fantôme (classe 2), 3 types : gris, noir, gros noir.
 
-Il n'a QUE des attaques à distance : il utilise donc l'IA « à distance »
-(il se tient à DISTANCE_TIR_MONSTRES du joueur et tire, sans venir au
-contact) : A_DISTANCE = True."""
+Il n'a que des attaques à distance : il se tient à DISTANCE_TIR_MONSTRES du joueur
+sans venir au contact. Le type 3 tire un laser, et parfois un laser chargé."""
 
 from config import (STATS_FANTOME, DEGATS_TIR_FANTOME, HITBOX_FANTOME, ECHELLES_FANTOME,
                     AGRO_FANTOME, PORTEE_TIR_FANTOME, TAILLES_TIR_FANTOME, SPRITES_TIR_FANTOME,
@@ -17,9 +13,9 @@ from config import (STATS_FANTOME, DEGATS_TIR_FANTOME, HITBOX_FANTOME, ECHELLES_
                     SONS_MARCHE_FANTOME, IMAGE_SON_MARCHE_FANTOME, SONS_TIR_FANTOME,
                     FONDUS_TIR_FANTOME, SON_LASER_CHARGE_FANTOME, FONDU_LASER_CHARGE_FANTOME,
                     SON_CHARGE_FANTOME)
-from jeu.entites.attaques import AttaqueContact
-from jeu.entites.monstres.monstre import Monstre, assembler_attaques, tirs_par_type
-from jeu.entites.projectile import AttaqueDistance, sprites
+from entites.attaques import AttaqueContact
+from entites.monstres.monstre import Monstre, assembler_attaques, tirs_par_type
+from entites.projectile import AttaqueDistance, sprites
 
 
 class Fantome(Monstre):
@@ -30,35 +26,25 @@ class Fantome(Monstre):
     HITBOX = HITBOX_FANTOME
     ECHELLES = ECHELLES_FANTOME
     AGRO = AGRO_FANTOME
-    # Bruit de déplacement (brume qui ondule) : à l'arrivée sur l'image du corps au
-    # plus haut (voir Monstre.animer). Un Son par TYPE : des
-    # dictionnaires {type: Son}, où Monstre.__init__ prend ceux de son type.
+    # Un Son par type : Monstre.__init__ prend celui du sien (voir par_type).
     IMAGE_SON_MARCHE = IMAGE_SON_MARCHE_FANTOME
     SON_MARCHE = SONS_MARCHE_FANTOME
 
-    # Tir : tous les types. Le laser du gros fantôme a une rémanence (une
-    # position enregistrée toutes les ESPACEMENT_TIR_FANTOME images) et le
-    # cloue sur place 1 s (IMMOBILISATION_TIR_FANTOME), pour qu'il n'avance
-    # pas dans sa propre traînée.
+    # Le laser du type 3 a une longue traînée : le fantôme reste sur place après le tir
+    # pour ne pas avancer dedans.
     TIRS = tirs_par_type("fantome", STATS, nombre_sprites=SPRITES_TIR_FANTOME,
                          portee=PORTEE_TIR_FANTOME, taille=TAILLES_TIR_FANTOME,
                          vitesse=VITESSES_TIR_FANTOME, espacement=ESPACEMENT_TIR_FANTOME,
                          immobilisation=IMMOBILISATION_TIR_FANTOME, degats=DEGATS_TIR_FANTOME,
                          poids=POIDS_TIR_FANTOME,
-                         # Son du vol (boule de brume, petit laser), coupé en fondu s'il touche ;
-                         # pas de son d'impact.
                          son=SONS_TIR_FANTOME, couper_son=True,
                          fondu_son=FONDUS_TIR_FANTOME)
 
-    # Son tir, et rien d'autre (aucune attaque de contact : le dictionnaire vide {}).
-    ATTAQUES = assembler_attaques({}, TIRS)
+    ATTAQUES = assembler_attaques({}, TIRS)     # {} : aucune attaque au contact
 
-    # Laser chargé (28/11), fantôme 3 seulement : 40 % de ses attaques.
-    # Même vitesse, même taille et même espacement que son laser habituel,
-    # mais 12 sprites (traînée plus longue) et une animation en boucle.
-    # Un projectile comme les autres, avec une animation de lancement (ses yeux
-    # qui se chargent) et une dernière visée DELAI_VISEE_LASER_CHARGE s après
-    # le début : le joueur est prévenu, mais doit esquiver au bon moment.
+    # Laser chargé (type 3) : une animation prévient le joueur, puis le fantôme vise une
+    # dernière fois DELAI_VISEE_LASER_CHARGE s après son début. Traînée plus longue et
+    # animation en boucle, le reste comme le laser habituel.
     LASER_CHARGE = AttaqueDistance(sprites("fantome_charge3", SPRITES_LASER_CHARGE_FANTOME),
                                    portee=PORTEE_LASER_CHARGE_FANTOME, taille=TAILLES_TIR_FANTOME[3],
                                    vitesse=VITESSES_TIR_FANTOME[3], espacement=ESPACEMENT_TIR_FANTOME,

@@ -1,44 +1,41 @@
-"""Fenêtre de lancement (choix du mode de jeu), choix de la difficulté, et
-page des règles.
+"""Fenêtre de lancement, choix de la difficulté, pause et page des règles.
 
-Ce fichier ne fait que DESSINER et dire où sont les boutons. C'est Jeu
-(jeu.py) qui lit les clics de la souris et change d'écran : il demande la
-liste des boutons (boutons_menu, bouton_retour), puis regarde lequel
-contient le point cliqué (Rect.collidepoint).
-
-Les boutons sont recalculés à chaque image d'après la taille de l'écran :
-ils restent centrés si on agrandit la fenêtre ou passe en plein écran (F11).
+Ce fichier dessine les pages et donne la place des boutons ; c'est Jeu qui lit les clics
+et change de page. Les boutons sont recalculés à chaque image d'après la taille de la
+fenêtre.
 """
 
 import pygame
 
-from config import (DIFFICULTES, MODES, CONQUETE, ASCENSION, NB_ETAGES, HAUTEUR_BANDEAU,
+from config import (NAVIGATEUR, DIFFICULTES, MODES, CONQUETE, ASCENSION, NB_ETAGES, HAUTEUR_BANDEAU,
                     LARGEUR_BOUTON, HAUTEUR_BOUTON, ECART_BOUTONS,
                     COULEUR_FOND_MENU, COULEUR_BOUTON, COULEUR_BOUTON_SURVOL, COULEUR_BORD_BOUTON,
                     COULEUR_DETAIL_BOUTON, COULEUR_TEXTE, COULEUR_VICTOIRE)
-from jeu.interface import ecrire_centre, voiler
+from interface import ecrire_centre, voiler
 
 
-# Petite ligne sous le bouton de chaque mode (voir config.MODES).
+# Petite ligne sous le bouton de chaque mode
 DETAILS_MODES = {CONQUETE: f"Le boss du donjon vous attend au bout du {NB_ETAGES}e étage",
                  ASCENSION: "Étages sans fin, monstres toujours plus forts"}
 
 
+def creer_bouton(action, texte, valeur=None, detail=""):
+    """Un bouton. action : ce que fait un clic (voir Jeu.cliquer) ; valeur : le mode ou la
+    difficulté choisie ; detail : petite ligne sous son nom. Sa place ("rect") est
+    ajoutée par empiler."""
+    return {"action": action, "texte": texte, "valeur": valeur, "detail": detail}
+
+
 def empiler(ecran, boutons):
-    """Place les boutons les uns sous les autres, au milieu de l'écran. Le
-    dernier (« Règles du jeu » ou « Retour ») est un peu plus bas, à part.
-    Chaque bouton est un dictionnaire : "action" ("mode", "partie", "regles"
-    ou "retour"), "valeur" (le mode ou la difficulté D, sinon None), "texte"
-    (son nom), "detail" (petite ligne en dessous, ou "") ; on lui ajoute ici
-    "rect" (sa place)."""
+    """Place les boutons les uns sous les autres, au milieu de l'écran, le dernier un peu à
+    part."""
     largeur, hauteur = ecran.get_size()
-    # Hauteur du bloc : les boutons, les écarts, et un écart de plus avant le dernier.
     nb = len(boutons)
     bloc = nb * HAUTEUR_BOUTON + nb * ECART_BOUTONS
-    y = max(hauteur * 0.24, (hauteur - bloc) // 2 + 50)    # sous le titre, sinon centré
+    y = max(hauteur * 0.24, (hauteur - bloc) // 2 + 50)    # toujours sous le titre
     for i, bouton in enumerate(boutons):
         if i == nb - 1:
-            y += ECART_BOUTONS                              # écart en plus : il est à part
+            y += ECART_BOUTONS
         bouton["rect"] = pygame.Rect(0, 0, LARGEUR_BOUTON, HAUTEUR_BOUTON)
         bouton["rect"].midtop = (largeur // 2, round(y))
         y += HAUTEUR_BOUTON + ECART_BOUTONS
@@ -46,63 +43,46 @@ def empiler(ecran, boutons):
 
 
 def boutons_menu(ecran):
-    """Les boutons de la fenêtre de lancement : un par mode de jeu, puis
-    « Règles du jeu »."""
-    boutons = [{"action": "mode", "valeur": m, "texte": nom, "detail": DETAILS_MODES[m]}
-               for nom, m in MODES]
-    boutons.append({"action": "regles", "valeur": None, "texte": "Règles du jeu", "detail": ""})
-    return empiler(ecran, boutons)
+    """Un bouton par mode de jeu, puis « Règles du jeu »."""
+    boutons = [creer_bouton("mode", nom, m, DETAILS_MODES[m]) for nom, m in MODES]
+    return empiler(ecran, boutons + [creer_bouton("regles", "Règles du jeu")])
 
 
 def boutons_difficulte(ecran):
-    """Les boutons du choix de la difficulté : un par difficulté, puis « Retour ».
-    Pas de ligne de détail : le nom de la difficulté suffit."""
-    boutons = [{"action": "partie", "valeur": d, "texte": nom, "detail": ""}
-               for nom, d in DIFFICULTES]
-    boutons.append({"action": "retour", "valeur": None, "texte": "Retour", "detail": ""})
-    return empiler(ecran, boutons)
+    """Un bouton par difficulté, puis « Retour »."""
+    boutons = [creer_bouton("partie", nom, d) for nom, d in DIFFICULTES]
+    return empiler(ecran, boutons + [creer_bouton("retour", "Retour")])
 
 
 def boutons_pause(ecran):
-    """Les boutons de la fenêtre de pause : « Règles du jeu » et « Accueil »
-    (retour à la fenêtre de lancement, la partie est abandonnée)."""
-    return empiler(ecran, [
-        {"action": "regles", "valeur": None, "texte": "Règles du jeu", "detail": ""},
-        {"action": "accueil", "valeur": None, "texte": "Accueil", "detail": "Abandonner la partie"}])
+    """« Règles du jeu » et « Accueil »."""
+    return empiler(ecran, [creer_bouton("regles", "Règles du jeu"),
+                           creer_bouton("accueil", "Accueil", detail="Abandonner la partie")])
 
 
 def dessiner_pause(ecran, polices, souris):
-    """La fenêtre de pause, par-dessus le jeu figé (voilé) : titre,
-    consigne, les deux boutons et le rappel des touches en bas."""
+    """La fenêtre de pause, par-dessus le jeu voilé."""
     voiler(ecran)
-    hauteur = ecran.get_height()
-    y_titre = HAUTEUR_BANDEAU + round(hauteur * 0.09)      # sous la bande du haut
-    ecrire_centre(ecran, polices["titre"], "Pause", COULEUR_VICTOIRE, y_titre)
-    ecrire_centre(ecran, polices["petit"], "Pour reprendre : bouton en haut à droite, ou Échap",
-                  COULEUR_TEXTE, y_titre + 60)
-    for bouton in boutons_pause(ecran):
-        dessiner_bouton(ecran, polices, bouton, souris)
-    ecrire_centre(ecran, polices["detail"], "Échap : reprendre        F11 : plein écran",
-                  COULEUR_DETAIL_BOUTON, hauteur - 20)
+    y_titre = HAUTEUR_BANDEAU + round(ecran.get_height() * 0.09)
+    dessiner_choix(ecran, polices, souris, "Pause", "Pour reprendre : bouton en haut à droite, ou Échap",
+                   boutons_pause(ecran), "reprendre", y_titre)
 
 
 def bouton_retour(ecran):
-    """Le bouton « Retour » de la page des règles, en bas au milieu."""
+    """Le bouton « Retour » de la page des règles, en bas."""
     largeur, hauteur = ecran.get_size()
     rect = pygame.Rect(0, 0, LARGEUR_BOUTON // 2, HAUTEUR_BOUTON - 10)
     rect.midbottom = (largeur // 2, hauteur - 25)
-    return {"rect": rect, "action": "retour", "valeur": None, "texte": "Retour", "detail": ""}
+    return {**creer_bouton("retour", "Retour"), "rect": rect}
 
 
 def dessiner_bouton(ecran, polices, bouton, souris):
-    """Un bouton : rectangle arrondi (border_radius), plus clair si la souris
-    est dessus (collidepoint : le point est-il dans le rectangle ?), son nom
-    et, s'il y en a une, la petite ligne de détail en dessous."""
+    """Un bouton, plus clair si la souris est dessus : son nom et sa ligne de détail."""
     rect = bouton["rect"]
     survol = rect.collidepoint(souris)
     pygame.draw.rect(ecran, COULEUR_BOUTON_SURVOL if survol else COULEUR_BOUTON, rect, border_radius=10)
-    pygame.draw.rect(ecran, COULEUR_BORD_BOUTON, rect, 2, border_radius=10)    # 2 = contour seul
-    # Avec une ligne de détail, le nom remonte un peu pour lui laisser la place.
+    pygame.draw.rect(ecran, COULEUR_BORD_BOUTON, rect, 2, border_radius=10)
+    # Avec une ligne de détail, le nom remonte pour lui laisser la place.
     y_nom = rect.centery - 12 if bouton["detail"] else rect.centery
     nom = polices["texte"].render(bouton["texte"], True, COULEUR_VICTOIRE if survol else COULEUR_TEXTE)
     ecran.blit(nom, nom.get_rect(center=(rect.centerx, y_nom)))
@@ -111,23 +91,29 @@ def dessiner_bouton(ecran, polices, bouton, souris):
         ecran.blit(detail, detail.get_rect(center=(rect.centerx, rect.centery + 18)))
 
 
-def dessiner_page(ecran, polices, souris, titre, consigne, boutons, echap):
-    """Une page de choix : titre, consigne, boutons, et un rappel des touches
-    en bas (echap : ce que fait Échap sur cette page)."""
-    ecran.fill(COULEUR_FOND_MENU)
-    hauteur = ecran.get_height()
-    ecrire_centre(ecran, polices["titre"], titre, COULEUR_VICTOIRE, round(hauteur * 0.11))
-    ecrire_centre(ecran, polices["petit"], consigne, COULEUR_TEXTE, round(hauteur * 0.11) + 60)
+def dessiner_choix(ecran, polices, souris, titre, consigne, boutons, echap, y_titre):
+    """Titre, consigne, boutons, et rappel des touches en bas. echap : ce que fait Échap
+    dans cette page (None : rien)."""
+    ecrire_centre(ecran, polices["titre"], titre, COULEUR_VICTOIRE, y_titre)
+    ecrire_centre(ecran, polices["petit"], consigne, COULEUR_TEXTE, y_titre + 60)
     for bouton in boutons:
         dessiner_bouton(ecran, polices, bouton, souris)
-    ecrire_centre(ecran, polices["detail"], f"Échap : {echap}        F11 : plein écran",
-                  COULEUR_DETAIL_BOUTON, hauteur - 20)
+    aide = f"Échap : {echap}        F11 : plein écran" if echap else "F11 : plein écran"
+    ecrire_centre(ecran, polices["detail"], aide,
+                  COULEUR_DETAIL_BOUTON, ecran.get_height() - 20)
+
+
+def dessiner_page(ecran, polices, souris, titre, consigne, boutons, echap):
+    """Une page de choix, sur un fond uni."""
+    ecran.fill(COULEUR_FOND_MENU)
+    dessiner_choix(ecran, polices, souris, titre, consigne, boutons, echap,
+                   round(ecran.get_height() * 0.11))
 
 
 def dessiner_menu(ecran, polices, souris):
-    """La fenêtre de lancement : le choix du mode de jeu."""
+    """La fenêtre de lancement."""
     dessiner_page(ecran, polices, souris, "Rogue Like", "Choisissez un mode de jeu",
-                  boutons_menu(ecran), "quitter")
+                  boutons_menu(ecran), None if NAVIGATEUR else "quitter")
 
 
 def dessiner_difficulte(ecran, polices, souris, nom_mode):
@@ -136,16 +122,12 @@ def dessiner_difficulte(ecran, polices, souris, nom_mode):
                   boutons_difficulte(ecran), "retour")
 
 
-# Texte de la page des règles. Chaque élément est un tuple dont le 1er
-# champ dit comment l'écrire :
-#   ("section", titre)                titre doré
-#   ("paragraphe", nom, texte)        « nom : » souligné, puis le texte,
-#                                     coupé en lignes qui tiennent dans la colonne
-#   ("commandes", gauche, droite)     deux commandes côte à côte, chacune
-#                                     (nom, touche) ou None
-# Les commandes décrites sont celles de la config 2 (ZQSD et souris, la
-# configuration par défaut, voir commandes.py).
-#   ("vide",)                         ligne vide entre deux sections
+# Texte de la page des règles. Le 1er champ de chaque élément dit comment l'écrire :
+#   ("section", titre)
+#   ("paragraphe", nom, texte)        le nom est souligné
+#   ("commandes", gauche, droite)     deux commandes (nom, touche) côte à côte
+#   ("vide",)
+# Les commandes doivent correspondre à celles de commandes.py.
 REGLES = [
     ("section", "Les différents modes de jeu"),
     ("paragraphe", "Conquête du donjon",
@@ -173,15 +155,13 @@ REGLES = [
      " et un clic droit pour lancer une attaque spéciale à distance."),
 ]
 
-# Largeur de la colonne de texte des règles, au plus (px).
+# Largeur maximale de la colonne de texte des règles, en px
 LARGEUR_REGLES = 1000
 
 
 def couper(police, nom, texte, largeur):
-    """Coupe « nom : texte » en lignes qui tiennent dans `largeur` px.
-    Chaque mot est un couple (mot, souligné ?) : les mots du nom sont
-    soulignés. On ajoute les mots un par un ; quand la ligne deviendrait
-    trop large, on en commence une nouvelle. Renvoie la liste des lignes."""
+    """Coupe « nom : texte » en lignes d'au plus `largeur` px. Chaque ligne est une liste
+    de couples (mot, souligné ?) ; seuls les mots du nom sont soulignés."""
     mots = [(mot, True) for mot in f"{nom} :".split()] if nom else []
     mots += [(mot, False) for mot in texte.split()]
     lignes, ligne = [], []
@@ -198,9 +178,8 @@ def couper(police, nom, texte, largeur):
 
 
 def ecrire_mots(ecran, police, mots, x, y):
-    """Écrit une ligne de mots (mot, souligné ?) à partir de (x, y). Sous un
-    mot souligné, un trait de 2 px ; il continue sous l'espace qui suit si
-    le mot suivant est souligné aussi (« Coup d'épée » : un seul trait)."""
+    """Écrit une ligne de couples (mot, souligné ?) à partir de (x, y). Le trait continue
+    sous l'espace entre deux mots soulignés."""
     espace = police.render(" ", True, COULEUR_TEXTE).get_width()
     for i, (mot, souligne) in enumerate(mots):
         image = police.render(mot, True, COULEUR_TEXTE)
@@ -213,10 +192,8 @@ def ecrire_mots(ecran, police, mots, x, y):
 
 
 def lignes_regles(police, largeur):
-    """Transforme REGLES en lignes prêtes à écrire, chacune (style, contenu) :
-    ("section", titre), ("mots", [(x, mots), …]) ou ("vide", None). x est
-    le décalage depuis le bord gauche de la colonne (0, ou la moitié de la
-    colonne pour la 2e commande d'une ligne)."""
+    """Transforme REGLES en lignes (style, contenu) : ("section", titre), ("mots",
+    [(x, mots), …]) ou ("vide", None), où x est un décalage depuis le bord gauche."""
     lignes = []
     for style, *contenu in REGLES:
         if style == "section":
@@ -237,21 +214,20 @@ def lignes_regles(police, largeur):
 
 
 def dessiner_regles(ecran, polices, souris):
-    """La page des règles : titre, texte (dans une colonne centrée de
-    LARGEUR_REGLES px au plus), et le bouton « Retour »."""
+    """La page des règles : titre, texte et bouton « Retour »."""
     ecran.fill(COULEUR_FOND_MENU)
     largeur_ecran, hauteur = ecran.get_size()
     ecrire_centre(ecran, polices["texte"], "Règles du jeu", COULEUR_VICTOIRE, 40)
     largeur = min(LARGEUR_REGLES, largeur_ecran - 80)
     x0 = (largeur_ecran - largeur) // 2
     lignes = lignes_regles(polices["detail"], largeur)
-    # Interligne : ce qui tient entre le titre et le bouton, sans dépasser 30 px.
+    # L'interligne se resserre si la fenêtre est petite.
     interligne = min(30, (hauteur - 80 - 100) // len(lignes))
     y = 80
     for style, contenu in lignes:
         if style == "section":
             titre = polices["petit"].render(contenu, True, COULEUR_VICTOIRE)
-            ecran.blit(titre, (x0, y - 4))       # un peu plus grand : remonte un peu
+            ecran.blit(titre, (x0, y - 4))
         elif style == "mots":
             for x, mots in contenu:
                 ecrire_mots(ecran, polices["detail"], mots, x0 + x, y)

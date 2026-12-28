@@ -1,39 +1,28 @@
-"""Chargement des images : décor du pack « Debts in the Depths » (Reaktori,
-CC0) et sprites d'entités rangés par Clément dans le dossier
-« Sprites et musiques » (rangement définitif du 19/12).
+"""Chargement des images du dossier « Sprites et musiques ».
 
-Dans le pack, plusieurs images sont rangées côte à côte dans une seule
-« planche » (sprite sheet) : variantes d'un même bloc, ou images d'une
-animation. On découpe la planche, puis on agrandit chaque morceau.
+Le décor vient du pack « Debts in the Depths » (Reaktori, CC0). Une planche (sprite
+sheet) contient plusieurs images côte à côte : les variantes d'un bloc, ou les images
+d'une animation. On la découpe, puis on agrandit chaque image.
 """
 
 import re
-from pathlib import Path
 
 import pygame
 
-from config import (ECHELLE, ECHELLE_JOUEUR, ECHELLE_ITEMS, ECHELLE_PROJECTILES,
+from config import (DOSSIER_RESSOURCES, ECHELLE, ECHELLE_JOUEUR, ECHELLE_ITEMS, ECHELLE_PROJECTILES,
                     ECHELLE_COUTEAUX, ECHELLE_ICONE_COUTEAU, IMAGES_TOURBILLON_MINOTAURE,
                     IMAGES_ESCALIER, IMAGES_CONTACT_MAGE,
                     IMAGES_SCEAU_MAGE, IMAGES_LANCER_MAGE, IMAGES_OS_SQUELETTE, IMAGES_SOUTIEN_MAGE,
                     IMAGES_REGARD_BASILIC, IMAGES_CHARGE_FANTOME, IMAGES_TRANSITION_DRAGON,
                     IMAGES_EXPLOSION_DRAGON2, IMAGES_COLONNE_DRAGON2, HAUTEUR_SYMBOLE,
                     IMAGES_RUGISSEMENT_DRAGON, IMAGES_LAVE, MARGE_HAUT_LAVE, TAILLE_CASE)
-from jeu.entites.techniques import PLANCHES_TECHNIQUES
+from entites.techniques import PLANCHES_TECHNIQUES
 
-# Dossier du pack, trouvé à partir de l'emplacement de CE fichier : le jeu
-# marche donc quel que soit le dossier depuis lequel on lance python.
-RACINE = Path(__file__).resolve().parent.parent
-DOSSIER_RESSOURCES = RACINE / "Sprites et musiques"   # sprites et sons du jeu
 DOSSIER_MONSTRES = DOSSIER_RESSOURCES / "Monstres"   # un sous-dossier par espèce, puis par type
-# Le dragon : un sous-dossier par phase (Dragon1/, Dragon2/), chargés un par un
-# (leurs planches n'ont pas le même nombre d'images d'une phase à l'autre).
 DOSSIER_DRAGON = DOSSIER_MONSTRES / "Dragon"
 DOSSIER_JOUEUR = DOSSIER_RESSOURCES / "Personnage jouable"
-# Les armures du chevalier : un dossier par armure, mêmes noms de fichiers
-# suivis d'un suffixe (MarcheDroite.png, MarcheDroite_Or.png…), et le
-# fichier de son couteau (son nom ne suit pas toujours le suffixe).
-# nom dans le code : (sous-dossier, suffixe des fichiers, fichier du couteau)
+
+# Armures du chevalier : (sous-dossier, suffixe de ses fichiers, fichier de son couteau)
 ARMURES = {
     "normale": ("Armure_normale", "", "CouteauAtk.png"),
     "anthracite": ("Armure_Anthracite", "_Sombre", "CouteauAtk_Anthracite.png"),
@@ -42,47 +31,37 @@ ARMURES = {
 
 
 def cle_armure(armure):
-    """Fin des clés d'images propres à une armure : rien pour l'armure
-    normale, "_anthracite" ou "_doree" pour les autres. Exemple :
+    """Fin des clés d'images propres à une armure :
     "couteau_comete" + cle_armure("doree") -> "couteau_comete_doree"."""
     return "" if armure == "normale" else f"_{armure}"
 
 
-# Images des tirs spéciaux du joueur (voir tirs_speciaux.py) : clé -> (fichier
-# de l'armure normale, nombre d'images). Chaque armure a les siennes, aux
-# couleurs de sa magie : même nom suivi du suffixe de l'armure
-# (Comete_Projectile_Or.png), rangé n'importe où dans son dossier.
+# Images des tirs spéciaux : (fichier, nombre d'images). Le suffixe de l'armure est ajouté au nom.
 IMAGES_TIRS_SPECIAUX = {
-    "couteau_comete": ("Comete_Projectile.png", 4),        # 100 × 30, pointe à droite (S + 1)
-    "couteau_comete_impact": ("Explosion.png", 10),         # son explosion, 150 × 120
-    "couteau_eclair": ("Eclair_Projectile.png", 4),         # pointe à droite (S + 2)
-    "couteau_eclair_impact": ("Eclair_Impact.png", 5),      # sa décharge
-    "lame_lumiere": ("LameLumiere_Projectile.png", 4),      # 42 × 15 : éventail et couronne (S + 3, S + 4)
-    "petit_impact": ("Petit_Impact.png", 5),                # 32 × 32 : impact des lames
+    "couteau_comete": ("Comete_Projectile.png", 4),
+    "couteau_comete_impact": ("Explosion.png", 10),
+    "couteau_eclair": ("Eclair_Projectile.png", 4),
+    "couteau_eclair_impact": ("Eclair_Impact.png", 5),
+    "lame_lumiere": ("LameLumiere_Projectile.png", 4),      # éventail et couronne
+    "petit_impact": ("Petit_Impact.png", 5),
 }
-# Explosion de lumière jouée quand il PASSE à cette armure (5 images,
-# centrées sur son corps ; voir Joueur.avancer_transition). L'armure normale
-# n'en a pas : on ne revient jamais vers elle. Rangées dans
-# DeplacementsEtActions/Autre/ du dossier de l'armure.
+
+# Explosion de lumière jouée quand le joueur passe à cette armure
 EXPLOSIONS_ARMURE = {
     "anthracite": "ExplosionArmure_RougeNoir.png",
     "doree": "ExplosionArmure_Or.png",
 }
 DOSSIER_ITEMS = DOSSIER_RESSOURCES / "Items"
-DOSSIER_DECOR = DOSSIER_RESSOURCES / "Etage" / "Éléments de décor"   # murs, lave, escaliers et portes
-# Côtés d'ouverture des escaliers et des portes (voir niveau/sorties.py) :
-# "bas" -> Escalier_OuvertBas.png, etc.
-COTES = ("bas", "haut", "gauche", "droite")
-# Fichiers des potions selon leur taille : sprPotion<Taille>.png (vie, vertes)
-# et sprPotionMana<Taille>.png (mana, bleues).
+DOSSIER_DECOR = DOSSIER_RESSOURCES / "Etage" / "Éléments de décor"
+COTES = ("bas", "haut", "gauche", "droite")     # côtés d'ouverture, voir niveau/sorties.py
+
+# Partie du nom de fichier d'une potion qui dépend de sa taille
 FICHIERS_POTIONS = {"petite": "Petite", "moyenne": "Moyenne", "grande": "Grosse"}
 
 
 def agrandir(image, facteur):
-    """Image agrandie `facteur` fois (tailles arrondies au pixel).
-    transform.scale (et non smoothscale) : pas de lissage, chaque pixel
-    devient un carré net, comme il faut en pixel art. Sert partout : planches
-    du pack, monstres (à leur échelle), projectiles (à leur taille)."""
+    """Image agrandie `facteur` fois, sans lissage (scale et non smoothscale) pour garder
+    des pixels nets."""
     if facteur == 1:
         return image
     return pygame.transform.scale(image, (round(image.get_width() * facteur),
@@ -90,27 +69,20 @@ def agrandir(image, facteur):
 
 
 def miroir(images):
-    """Les mêmes images retournées de gauche à droite (pour aller à gauche)."""
+    """Les mêmes images retournées de gauche à droite."""
     return [pygame.transform.flip(image, True, False) for image in images]
 
 
 def deux_cotes(nom, images):
-    """{"<nom>_droite": images, "<nom>_gauche": leur miroir} : pour les planches
-    dessinées seulement vers la droite (attaque, lancer, techniques…)."""
+    """{"<nom>_droite": images, "<nom>_gauche": leur miroir}, pour les planches dessinées
+    seulement vers la droite."""
     return {f"{nom}_droite": images, f"{nom}_gauche": miroir(images)}
 
 
 def charger_planche(chemin, largeur_image=None, echelle=ECHELLE, nombre_images=None):
-    """Découpe une planche en images, agrandies `echelle` fois (ECHELLE si on
-    ne précise rien : c'est un paramètre « par défaut »). Renvoie la liste
-    des images.
-    On donne SOIT la largeur d'une image (`largeur_image`), SOIT leur nombre
-    (`nombre_images`) : la largeur vaut alors largeur de la planche // nombre.
-    C'est utile quand la largeur change d'un type à l'autre (attaques au
-    contact : minotaure 1 : 41 px, minotaures 2 et 3 : 45 px).
-    `chemin` : chemin complet du fichier (Path)."""
-    # convert_alpha() convertit l'image au format de l'écran en gardant la
-    # transparence : l'affichage est ensuite beaucoup plus rapide.
+    """Découpe une planche en une liste d'images, agrandies `echelle` fois. On donne soit la
+    largeur d'une image, soit leur nombre (utile quand la largeur change d'un type à l'autre)."""
+    # convert_alpha : même format que l'écran, l'affichage est beaucoup plus rapide
     planche = pygame.image.load(chemin).convert_alpha()
     if largeur_image is None:
         largeur_image = planche.get_width() // nombre_images
@@ -120,21 +92,9 @@ def charger_planche(chemin, largeur_image=None, echelle=ECHELLE, nombre_images=N
 
 
 def chercher(dossier, modele):
-    """Les fichiers de Monstres/<dossier> (sous-dossiers compris)
-    dont le nom suit `modele` (une expression régulière). Renvoie une liste
-    de (morceaux, chemin) : `morceaux` = les parties du nom entre
-    parenthèses dans le modèle (numéro de type, numéro de rémanence…).
-
-    C'est la recherche commune à tous les chargements de monstres : chacun
-    ne donne plus que son modèle de nom.
-    re.fullmatch vérifie que TOUT le nom suit le modèle. Dans un modèle :
-      (\\d+)  un ou plusieurs chiffres, récupérés ;
-      (\\d*)  zéro chiffre ou plus (numéro facultatif : Dragon_mort.png) ;
-      (?:_(\\d+))?  « _ » suivi de chiffres, le tout facultatif (le ? final).
-    rglob (« recherche récursive ») parcourt aussi les sous-dossiers :
-    les planches sont rangées par type puis par action
-    (Slime/Slime1/DeplacementsEtActions/Marche/Slime1.png…).
-    """
+    """Les fichiers de Monstres/<dossier>, sous-dossiers compris, dont le nom suit `modele`
+    (une expression régulière). Renvoie une liste de (groupes, chemin), où les groupes
+    sont les parties du nom entre parenthèses dans le modèle : numéro de type…"""
     trouves = []
     for chemin in (DOSSIER_MONSTRES / dossier).rglob("*.png"):
         correspondance = re.fullmatch(modele, chemin.name)
@@ -144,23 +104,16 @@ def chercher(dossier, modele):
 
 
 def charger_monstre(dossier, prefixe, largeur_image):
-    """Planches de marche d'une espèce : une par type, dans l'ordre des
-    numéros des fichiers (<prefixe>1.png, <prefixe>2.png…).
-
-    sprAtkGhost3_2.png ne suit
-    pas le modèle (à cause du « _2 ») : ces images-là sont chargées à part.
-    Elles restent à la taille d'origine (échelle 1) : chaque monstre
-    s'agrandit lui-même selon SON échelle (voir Monstre.__init__)."""
+    """Planches de marche d'une espèce, une par type : <prefixe>1.png, <prefixe>2.png…
+    Elles restent à la taille d'origine : chaque monstre les agrandit à son échelle."""
     trouves = sorted((int(numero), chemin)
                      for (numero,), chemin in chercher(dossier, rf"{prefixe}(\d+)\.png"))
     return [charger_planche(chemin, largeur_image, 1) for _, chemin in trouves]
 
 
 def charger_monstre_par_type(dossier, prefixe, largeur_image):
-    """Comme charger_monstre, mais la place dans la liste suit le NUMÉRO du
-    fichier : liste[t - 1] = type t, None pour un type qui n'existe pas.
-    Pour une espèce dont les types ne se suivent pas : le mage a les types
-    1 et 3 (sprMage1.png, sprMage3.png) -> [planche 1, None, planche 3]."""
+    """Comme charger_monstre, pour une espèce dont les types ne se suivent pas : liste[t - 1]
+    est la planche du type t, ou None s'il n'existe pas."""
     trouves = {int(numero): chemin
                for (numero,), chemin in chercher(dossier, rf"{prefixe}(\d+)\.png")}
     if not trouves:
@@ -170,22 +123,12 @@ def charger_monstre_par_type(dossier, prefixe, largeur_image):
 
 
 def charger_projectiles(nom, dossier, prefixe, largeur_image=None, suffixe="", nombre_images=None):
-    """Tous les projectiles d'une espèce : fichiers <prefixe><type><suffixe>.png
-    et leurs images de rémanence <prefixe><type><suffixe>_<k>.png (k = 2, 3…),
-    agrandis ECHELLE_PROJECTILES fois. Les dessins regardent vers la droite ;
-    Projectile les fait pivoter. Le suffixe sert aux slimes :
-    Slime3_AtkDistance.png = prefixe "Slime", type 3, suffixe "_AtkDistance".
+    """Tous les projectiles d'une espèce, têtes et traînées : {clé: planche}.
 
-    Renvoie un dictionnaire dont les clés reprennent le nom du fichier avec
-    le nom de l'espèce : sprAtkGhost3.png -> "fantome3", sprAtkGhost3_2.png ->
-    "fantome3_2". « _1 » est la tête, comme un fichier sans numéro
-    (Minotaure3_AtkDistance_1.png -> "minotaure3"). Le numéro de type est
-    facultatif ; vide, il vaut 1 : sprFirebolt.png -> "dragon1",
-    sprAtkDragonTrainee_4.png -> "dragon_trainee1_4".
-    On donne soit la largeur d'une image, soit leur nombre (nombre_images,
-    comme pour charger_planche) : la traînée du dragon n'a pas la même
-    largeur en phase 1 (54 px) et en phase 2 (82 px), mais toujours 4 images.
-    """
+    Les fichiers s'appellent <prefixe><type><suffixe>.png pour la tête, puis
+    <prefixe><type><suffixe>_<k>.png pour la traînée. Un type absent vaut 1, et « _1 »
+    désigne aussi la tête : sprAtkGhost3.png -> "fantome3", sprAtkGhost3_2.png ->
+    "fantome3_2", sprFirebolt.png -> "dragon1"."""
     planches = {}
     for (type_, k), chemin in chercher(dossier, rf"{prefixe}(\d*){suffixe}(?:_(\d+))?\.png"):
         cle = f"{nom}{type_ or '1'}" + (f"_{k}" if k and k != "1" else "")
@@ -194,32 +137,21 @@ def charger_projectiles(nom, dossier, prefixe, largeur_image=None, suffixe="", n
 
 
 def charger_animations(nom, dossier, prefixe, suffixe, nombre_images):
-    """Animations d'une espèce jouées une fois : attaques au contact
-    (suffixe "_AtkContact") et morts (suffixe "_mort"). Fichiers
-    <prefixe><type><suffixe>.png, à l'échelle 1 (chaque monstre les agrandit
-    à SON échelle). Renvoie {"<nom><type>": planche}, ex.
-    Squelette3_AtkContact.png -> "squelette3", Dragon_mort.png -> "dragon1"
-    (le numéro de type est facultatif ; vide, il vaut 1).
-
-    On donne le NOMBRE d'images de la planche, pas leur largeur : elle
-    change d'un type à l'autre (minotaure 1 : 41 px, minotaures 2 et 3 : 45)."""
+    """Animations d'une espèce jouées une fois (attaques, morts), à la taille d'origine.
+    Fichiers <prefixe><type><suffixe>.png : Squelette3_AtkContact.png -> "squelette3". Un
+    type absent vaut 1."""
     return {f"{nom}{type_ or '1'}": charger_planche(chemin, echelle=1, nombre_images=nombre_images)
             for (type_,), chemin in chercher(dossier, rf"{prefixe}(\d*){suffixe}\.png")}
 
 
 def charger_icone(chemin, nombre_images, echelle):
-    """Première image d'une planche de `nombre_images` images, agrandie
-    `echelle` fois et rognée au plus près du dessin (sans les bords
-    transparents) : une icône pour l'interface. subsurface() découpe un
-    morceau de l'image sans la copier."""
+    """Première image d'une planche, agrandie et sans ses bords transparents."""
     image = charger_planche(chemin, echelle=echelle, nombre_images=nombre_images)[0]
     return image.subsurface(image.get_bounding_rect())
 
 
-# Symboles des attaques spéciales (images fixes de Clément, 368 × 190), rangés
-# dans le dossier de l'armure normale : attaque -> (sous-dossier, début du nom).
-# <nom>Symbole1.png = disque bleu (sélectionnée), <nom>Symbole2.png = disque
-# rouge (les autres). Au contact, numéros 1 à 4 ; tirs spéciaux, 5 à 8.
+# Symboles des attaques spéciales : (sous-dossier, début du nom). <nom>Symbole1.png est le
+# disque bleu (attaque sélectionnée), <nom>Symbole2.png le rouge.
 SYMBOLES_TECHNIQUES = {"lame": ("AttaquesContact/AtkContactSpé1", "LameDeLumiere"),
                        "tourbillon": ("AttaquesContact/AtkContactSpé2", "Tourbillon"),
                        "ruee": ("AttaquesContact/AtkContactSpé3", "Ruee"),
@@ -231,10 +163,8 @@ SYMBOLES_TIRS = {"comete": ("AttaquesDistance/AtkDistanceSpé1", "Comete"),
 
 
 def charger_symbole(chemin, hauteur):
-    """Un symbole pour la bande du haut : rogné au plus près du dessin (les
-    bords transparents ôtés, comme charger_icone), puis réduit à `hauteur`
-    px de haut en gardant ses proportions. smoothscale (et non scale) :
-    réduction lissée, sinon les fins cercles dorés seraient tout dentelés."""
+    """Un symbole pour la bande du haut, sans ses bords transparents et réduit à `hauteur`
+    px. La réduction est lissée, pour préserver les traits fins."""
     image = pygame.image.load(chemin).convert_alpha()
     image = image.subsurface(image.get_bounding_rect())
     largeur = round(image.get_width() * hauteur / image.get_height())
@@ -242,8 +172,7 @@ def charger_symbole(chemin, hauteur):
 
 
 def charger_symboles(fichiers, hauteur):
-    """{attaque: {"bleu": image, "rouge": image}} pour les attaques de
-    `fichiers` (SYMBOLES_TECHNIQUES ou SYMBOLES_TIRS)."""
+    """{attaque: {"bleu": image, "rouge": image}} pour les attaques de `fichiers`."""
     dossier = DOSSIER_JOUEUR / ARMURES["normale"][0]
     return {nom: {couleur: charger_symbole(dossier / sous_dossier / f"{debut}Symbole{n}.png", hauteur)
                   for couleur, n in (("bleu", 1), ("rouge", 2))}
@@ -251,15 +180,7 @@ def charger_symboles(fichiers, hauteur):
 
 
 def chemin_joueur(dossier, nom_fichier):
-    """Chemin du fichier `nom_fichier` dans le dossier d'armure `dossier`,
-    cherché dans TOUS ses sous-dossiers (rglob, comme pour les monstres) :
-    chaque planche est rangée dans le dossier de son action
-    (AttaquesContact/AtkContact/, DeplacementsEtActions/Esquives/Sprites/…),
-    le code n'a besoin que du nom du fichier.
-    Une planche présente en double (LancerMagique.png est dans plusieurs
-    dossiers d'attaques) : on prend la première dans l'ordre alphabétique des
-    chemins (sorted), toujours la même d'une partie à l'autre.
-    S'il manque, on arrête le jeu avec un message clair."""
+    """Chemin d'un fichier du dossier d'armure `dossier`, sous-dossiers compris."""
     trouves = sorted((DOSSIER_JOUEUR / dossier).rglob(nom_fichier))
     if not trouves:
         raise FileNotFoundError(f"{nom_fichier} introuvable dans {DOSSIER_JOUEUR / dossier} (ni ses sous-dossiers)")
@@ -267,69 +188,47 @@ def chemin_joueur(dossier, nom_fichier):
 
 
 def planche_joueur(dossier, nom_fichier, nombre_images, echelle=ECHELLE_JOUEUR):
-    """Planche obligatoire du dossier d'armure `dossier` (voir chemin_joueur),
-    découpée en `nombre_images` images et agrandie à l'échelle du joueur."""
+    """Planche du dossier d'armure `dossier`, à l'échelle du joueur."""
     return charger_planche(chemin_joueur(dossier, nom_fichier), echelle=echelle, nombre_images=nombre_images)
 
 
 def planche_dragon(chemin, nombre_images):
-    """Planche du dragon (`chemin` à partir de Monstres/Dragon), à la taille du dessin."""
+    """Planche du dragon, à la taille d'origine. chemin : à partir de Monstres/Dragon."""
     return charger_planche(DOSSIER_DRAGON / chemin, echelle=1, nombre_images=nombre_images)
 
 
 def charger_joueur(dossier, suffixe):
-    """Les planches du chevalier pour UNE armure : fichiers <nom><suffixe>.png
-    du sous-dossier `dossier` de « Personnage jouable » (voir ARMURES),
-    agrandies ECHELLE_JOUEUR fois. On donne le NOMBRE d'images de chaque
-    planche : la largeur d'une case s'en déduit (76, 52, 92 ou 64 px).
-
-    Marche : 4 sens. De profil : 6 images (la 1re, jambes serrées, sert
-    aussi à l'arrêt) ; de face et de dos : 5. La marche vers la gauche est
-    le miroir de la droite, image par image (fichier à part, fait avec
-    claude/outils/recaler_marche.py). Attaque, lancer et protection
-    n'existent que vers la droite : la gauche est leur miroir (miroir(),
-    plus haut)."""
+    """Les planches du chevalier pour une armure (voir ARMURES). À part la marche, elles ne
+    sont dessinées que vers la droite : la gauche est leur miroir."""
     def planche(nom, nombre):
-        # "MarcheDroite" + "_Or" + ".png" -> MarcheDroite_Or.png
         return planche_joueur(dossier, f"{nom}{suffixe}.png", nombre)
 
-    # Esquives (6 images chacune, voir Joueur.commencer_esquive) :
-    # "esquive_<vue>_<mouvement>". Vue de profil : arriere, avant, haut, bas ;
-    # de dos et de face : avant, arriere. Profil gauche = miroir du profil droit
-    # (le miroir d'un recul vers la gauche est un recul vers la droite : toujours un recul).
+    # Esquives, toujours de profil : "esquive_<côté>_<mouvement>"
     esquives = {f"esquive_droite_{m}": planche(f"Esquive{m.capitalize()}_Droite", 6)
                 for m in ("arriere", "avant", "haut", "bas")}
     esquives.update({f"esquive_gauche_{m}": miroir(esquives[f"esquive_droite_{m}"])
                      for m in ("arriere", "avant", "haut", "bas")})
-    for vue in ("dos", "face"):
-        for m in ("avant", "arriere"):
-            esquives[f"esquive_{vue}_{m}"] = planche(f"Esquive{m.capitalize()}_{vue.capitalize()}", 6)
 
     planches = {
-        "droite": planche("MarcheDroite", 6),       # 6 × 76 × 71
-        "gauche": planche("MarcheGauche", 6),       # miroir de la droite
-        "face": planche("MarcheFace", 5),           # 5 × 52 × 71 (il descend)
-        "dos": planche("MarcheDos", 5),             # 5 × 52 × 67 (il monte)
-        **deux_cotes("attaque", planche("AttaqueDroite", 4)),     # 4 × 92 × 79
-        **deux_cotes("lancer", planche("LancerCouteau", 2)),     # 2 × 92 × 71 : élan, puis bras tendu
-        **deux_cotes("protection", planche("Protégé", 1)),       # 1 × 64 × 71 : à genou derrière le bouclier
-        **deux_cotes("mort", planche("Mort", 16)),               # 16 × 126 × 82 : tombe en avant, part en poussière
+        "droite": planche("MarcheDroite", 6),
+        "gauche": planche("MarcheGauche", 6),
+        "face": planche("MarcheFace", 5),
+        "dos": planche("MarcheDos", 5),
+        **deux_cotes("attaque", planche("AttaqueDroite", 4)),
+        **deux_cotes("lancer", planche("LancerCouteau", 2)),
+        **deux_cotes("protection", planche("Protégé", 1)),
+        **deux_cotes("mort", planche("Mort", 16)),
         **esquives,
     }
-    # Techniques au contact et lancers des tirs spéciaux (voir techniques.py) :
-    # "lame_droite", "lame_gauche"… Chaque armure a les siennes.
+    # Techniques au contact et lancers des tirs spéciaux
     for nom, (fichier, nombre) in PLANCHES_TECHNIQUES.items():
         planches.update(deux_cotes(nom, planche(fichier.replace(".png", ""), nombre)))
     return planches
 
 
 def charger_escalier_joueur(dossier, suffixe):
-    """Animations du chevalier pour UNE armure, rangées dans le sous-dossier
-    Escalier/ de l'armure (10 images chacune, à l'échelle du joueur) :
-      - disparition dans l'escalier : "disparition_dos", "_face", "_droite" ;
-      - apparition par la porte de l'étage suivant : "apparition_dos", etc.
-    Vers la gauche : le miroir de la droite (comme l'attaque).
-    Le nom du sens dans le fichier prend une majuscule : "dos" -> Dos."""
+    """Animations du chevalier qui disparaît dans un escalier ("disparition_dos"…) et sort
+    d'une porte ("apparition_dos"…), pour une armure."""
     def planche(nom):
         return planche_joueur(dossier, f"{nom}{suffixe}.png", IMAGES_ESCALIER)
 
@@ -343,11 +242,9 @@ def charger_escalier_joueur(dossier, suffixe):
 
 
 def cases_flaque(images_lave):
-    """Forme de la flaque de lave, lue sur son dessin : les cases (dx, dy)
-    du rectangle de la flaque (sous la marge du haut) dont le pixel du
-    centre est opaque sur TOUTES les images (une bulle, une goutte ou de la
-    fumée ne comptent pas). Renvoie (cases, (colonnes, lignes)). Sert à
-    arene.generer_arene : la lave du jeu a ainsi la forme du dessin."""
+    """Forme de la flaque de lave, lue sur son dessin : (cases, (colonnes, lignes)). Une case
+    (dx, dy) en fait partie si le pixel de son centre est opaque sur toutes les images :
+    les bulles et la fumée ne comptent donc pas."""
     marge = MARGE_HAUT_LAVE * ECHELLE
     colonnes = images_lave[0].get_width() // TAILLE_CASE
     lignes = (images_lave[0].get_height() - marge) // TAILLE_CASE
@@ -359,157 +256,115 @@ def cases_flaque(images_lave):
 
 
 def charger_images():
-    """Charge toutes les images du jeu, une seule fois au démarrage.
-    À appeler APRÈS pygame.display.set_mode (nécessaire pour convert_alpha)."""
-    # Une série de planches par armure : {"normale": {...}, "doree": {...}}.
+    """Charge toutes les images du jeu, une seule fois au démarrage. À appeler après
+    pygame.display.set_mode, nécessaire à convert_alpha."""
     joueur = {armure: charger_joueur(dossier, suffixe)
               for armure, (dossier, suffixe, _) in ARMURES.items()}
     return {
-        "mur": charger_planche(DOSSIER_DECOR / "sprRock.png", 20),     # 3 variantes
-        # Lave de la salle du dragon : la flaque entière, IMAGES_LAVE images (voir config).
+        # Décor
+        "mur": charger_planche(DOSSIER_DECOR / "sprRock.png", 20),
         "lave": charger_planche(DOSSIER_DECOR / "LaveFlaque.png", nombre_images=IMAGES_LAVE),
-        # Petits décors : 7 éléments de marécage (herbes, champignons) + 6 restes.
-        # L'addition de deux listes donne une seule liste de 13 images.
         "decors": (charger_planche(DOSSIER_DECOR / "sprPropsSwamp.png", 15)
                    + charger_planche(DOSSIER_DECOR / "sprPropsCorpses.png", 12)),
         "joueur": joueur,
-        # Disparition dans l'escalier et apparition par la porte, par armure.
         "escalier_joueur": {armure: charger_escalier_joueur(dossier, suffixe)
                             for armure, (dossier, suffixe, _) in ARMURES.items()},
-        # Escaliers (20 × 20) et portes encastrées dans un mur (26 × 20 ou
-        # 20 × 26), une image par côté d'ouverture, agrandies ECHELLE fois.
-        # capitalize() met une majuscule : "bas" -> "Bas".
         "escaliers": {cote: charger_planche(DOSSIER_DECOR / f"Escalier_Ouvert{cote.capitalize()}.png",
                                             nombre_images=1)[0] for cote in COTES},
         "portes": {cote: charger_planche(DOSSIER_DECOR / f"PorteMur_Ouvert{cote.capitalize()}.png",
                                          nombre_images=1)[0] for cote in COTES},
-        # Explosions de lumière du changement d'armure : 5 images de 104 × 138.
         "explosions_armure": {armure: planche_joueur(ARMURES[armure][0], fichier, 5)
                               for armure, fichier in EXPLOSIONS_ARMURE.items()},
-        # Potions dessinées par Clément : 4 images de 10 × 11 (elles pulsent).
-        # Fioles de mana : les mêmes, recolorées en bleu (Claude, 30/11).
+
+        # Objets au sol
         "potions": {taille: charger_planche(DOSSIER_ITEMS / f"sprPotion{nom}.png", 10, ECHELLE_ITEMS)
                     for taille, nom in FICHIERS_POTIONS.items()},
         "potions_mana": {taille: charger_planche(DOSSIER_ITEMS / f"sprPotionMana{nom}.png", 10, ECHELLE_ITEMS)
                          for taille, nom in FICHIERS_POTIONS.items()},
-        # Tas de couteaux au sol, dessiné par Clément.
-        # Planche de 4 images (24 × 11 depuis le couteau détaillé du 27/11) :
-        # on donne le NOMBRE d'images, la largeur s'en déduit.
         "couteaux": charger_planche(DOSSIER_ITEMS / "CouteauLoot.png",
                                     echelle=ECHELLE_COUTEAUX, nombre_images=4),
         "icone_couteau": charger_icone(DOSSIER_ITEMS / "CouteauLoot.png", 4, ECHELLE_ICONE_COUTEAU),
-        # Symboles des attaques spéciales (bande du haut, voir interface.py).
+
+        # Symboles des attaques spéciales
         "symboles_techniques": charger_symboles(SYMBOLES_TECHNIQUES, HAUTEUR_SYMBOLE),
         "symboles_tirs": charger_symboles(SYMBOLES_TIRS, HAUTEUR_SYMBOLE),
-        # Monstres : une planche par type, 4 images d'animation chacune
-        # (6 pour le dragon). Liste[0] = type 1, liste[1] = type 2, etc.
-        "slime": charger_monstre("Slime", "Slime", 39),            # Slime/Slime<t>/Slime<t>.png
+
+        # Marche des monstres : une planche par type (deux phases pour le dragon)
+        "slime": charger_monstre("Slime", "Slime", 39),
         "basilic": charger_monstre("Basilisk", "sprBasilisk", 25),
         "fantome": charger_monstre("Fantômes", "sprGhost", 19),
         "squelette": charger_monstre("Squelettes", "sprSkeleton", 19),
         "minotaure": charger_monstre("Minotaure", "sprMinotaur", 31),
-        "mage": charger_monstre_par_type("Mage", "sprMage", 34),   # types 1 et 3 : [1, None, 3]
-        # Dragon : phase 1 (type 1) puis phase 2 (type 2, couleurs « Sang »), 6 images de 70 px.
-        "dragon": [planche_dragon("Dragon1/DeplacementsEtActions/Vol/sprDragon.png", 6), planche_dragon("Dragon2/DeplacementsEtActions/Vol/sprDragon2.png", 6)],
-        # Animations d'attaque au contact (clés utilisées par AttaqueContact.animation).
-        # Les espèces qui n'en ont pas encore jouent leur animation classique.
+        "mage": charger_monstre_par_type("Mage", "sprMage", 34),
+        "dragon": [planche_dragon("Dragon1/DeplacementsEtActions/Vol/sprDragon.png", 6),
+                   planche_dragon("Dragon2/DeplacementsEtActions/Vol/sprDragon2.png", 6)],
+
+        # Animations d'attaque et de lancement (clés d'AttaqueContact.animation)
         "contacts": {
-            **charger_animations("slime", "Slime", "Slime", "_AtkContact", 4),               # types 1 à 4
-            **charger_animations("squelette", "Squelettes", "Squelette", "_AtkContact", 4),  # types 1 à 4
-            **charger_animations("minotaure", "Minotaure", "Minotaure", "_AtkContact", 4),   # types 1 à 3
-            # Tourbillon du minotaure 3 (38 images de 49 px) -> "minotaure_tourbillon3"
+            **charger_animations("slime", "Slime", "Slime", "_AtkContact", 4),
+            **charger_animations("squelette", "Squelettes", "Squelette", "_AtkContact", 4),
+            **charger_animations("minotaure", "Minotaure", "Minotaure", "_AtkContact", 4),
             **charger_animations("minotaure_tourbillon", "Minotaure", "Minotaure", "_AtkTourbillon",
                                  IMAGES_TOURBILLON_MINOTAURE),
-            # Dragon. Phase 1 : combustion (5 × 112 px) -> "dragon1" ; battement
-            # d'ailes (4 × 150 px) -> "dragon_onde1" ; transition vers la phase 2
-            # (18 × 126 px) -> "dragon_transition1". Phase 2 : explosion de feu
-            # (9 × 160 px) -> "dragon2" ; grand battement d'ailes (4 × 190 px) -> "dragon_onde2".
             "dragon1": planche_dragon("Dragon1/AttaquesContact/Combustion/Dragon_AtkContact.png", 5),
             "dragon_onde1": planche_dragon("Dragon1/AttaquesContact/BattementAiles/Dragon_AtkContact2.png", 4),
-            "dragon_transition1": planche_dragon("Dragon1/DeplacementsEtActions/Transition/Dragon_Transition.png", IMAGES_TRANSITION_DRAGON),
-            # Rugissement (9 × 160 px) -> "dragon_rugissement1" : quand il détecte le joueur.
+            "dragon_transition1": planche_dragon("Dragon1/DeplacementsEtActions/Transition/Dragon_Transition.png",
+                                                 IMAGES_TRANSITION_DRAGON),
             "dragon_rugissement1": planche_dragon("Dragon1/DeplacementsEtActions/Rugissement/Dragon_Rugissement.png",
                                                   IMAGES_RUGISSEMENT_DRAGON),
-            # Rugissement de la phase 2 (mêmes poses) -> "dragon_rugissement2" : juste après la transition.
             "dragon_rugissement2": planche_dragon("Dragon2/DeplacementsEtActions/Rugissement/Dragon2_Rugissement.png",
                                                   IMAGES_RUGISSEMENT_DRAGON),
-            "dragon2": planche_dragon("Dragon2/AttaquesContact/Explosion/Dragon2_AtkContact.png", IMAGES_EXPLOSION_DRAGON2),
+            "dragon2": planche_dragon("Dragon2/AttaquesContact/Explosion/Dragon2_AtkContact.png",
+                                      IMAGES_EXPLOSION_DRAGON2),
             "dragon_onde2": planche_dragon("Dragon2/AttaquesContact/BattementAiles/Dragon2_AtkContact2.png", 4),
-            # Mage : frappe du bâton + onde ("mage3"), et l'animation de lancer
-            # d'un sceau ("mage_lancer1", "mage_lancer3"), sans coup.
             **charger_animations("mage", "Mage", "Mage", "_AtkContact", IMAGES_CONTACT_MAGE),
             **charger_animations("mage_lancer", "Mage", "Mage", "_LancerSceau", IMAGES_LANCER_MAGE),
-            **charger_animations("mage_soutien", "Mage", "Mage", "_Sceau", IMAGES_SOUTIEN_MAGE),   # sceau de soutien
-            # Basilic 3 : regard pétrifiant, une planche par direction (le basilic et
-            # son cône) -> "basilic_regard_droite3", "basilic_regard_diag_haut3"…
+            **charger_animations("mage_soutien", "Mage", "Mage", "_Sceau", IMAGES_SOUTIEN_MAGE),
+            # Regard du basilic : une planche par direction, avec le cône de lumière
             **{cle: planche
                for direction, fichier in (("droite", "Droite"), ("diag_haut", "DiagHaut"), ("diag_bas", "DiagBas"))
                for cle, planche in charger_animations(f"basilic_regard_{direction}", "Basilisk", "Basilisk",
                                                       f"_AtkRegard_{fichier}", IMAGES_REGARD_BASILIC).items()},
-            # Fantôme 3 : ses yeux qui se chargent avant le laser chargé -> "fantome_charge3"
             **charger_animations("fantome_charge", "Fantômes", "Ghost", "_AtkCharge", IMAGES_CHARGE_FANTOME),
-            # Squelettes 3 et 4 : os qui jaillissent du sol, une planche avec le
-            # squelette (11 images de 73 × 56) -> "squelette_os3", "squelette_os4"
             **charger_animations("squelette_os", "Squelettes", "Squelette", "_AtkOs", IMAGES_OS_SQUELETTE),
         },
-        # Attaques au sol et effets (voir zone.py).
+
+        # Attaques qui sortent du sol (voir zone.py)
         "zones": {
-            # Sceaux d'attaque des mages -> "mage_sceau_feu1", "mage_sceau_feu3".
             **charger_animations("mage_sceau_feu", "Mage", "Mage", "_SceauFeu", IMAGES_SCEAU_MAGE),
-            # Colonne de feu du dragon en phase 2 (17 images de 48 × 112) -> "dragon_colonne2".
             "dragon_colonne2": planche_dragon("Dragon2/AttaquesDistance/ColonneDeMagma/Dragon_Colonne.png",
                                               IMAGES_COLONNE_DRAGON2),
         },
-        # Animations de mort (voir Depouille) : 9 images pour les monstres qui
-        # pâlissent et partent en poussière, 10 pour ceux qui tombent et se
-        # décomposent, 12 pour l'explosion du dragon.
+
+        # Morts (voir Depouille)
         "morts": {
             **charger_animations("slime", "Slime", "Slime", "_mort", 9),
             **charger_animations("basilic", "Basilisk", "Basilisk", "_mort", 9),
             **charger_animations("fantome", "Fantômes", "Ghost", "_mort", 9),
             **charger_animations("squelette", "Squelettes", "Squelette", "_mort", 10),
             **charger_animations("minotaure", "Minotaure", "Minotaure", "_mort", 10),
-            **charger_animations("mage", "Mage", "Mage", "_mort", 9),             # s'affaisse, blanchit, s'évapore (comme les fantômes)
-            # Le dragon ne peut mourir qu'en phase 2 : sa mort est celle du type 2.
+            **charger_animations("mage", "Mage", "Mage", "_mort", 9),
+            # Le dragon ne meurt qu'en phase 2.
             "dragon2": planche_dragon("Dragon2/DeplacementsEtActions/Mort/Dragon_mort.png", 12),
         },
-        # Projectiles des attaques à distance, un par type de monstre. Le
-        # nombre d'images de chaque planche vient des GIF du pack :
-        # largeur d'une image = largeur de la planche / nombre d'images.
-        # ** « déballe » chaque dictionnaire dans le grand : on obtient
-        # {"slime1": …, "slime2": …, "basilic1": …, …, "dragon1": …}.
+
+        # Projectiles
         "projectiles": {
-            **charger_projectiles("slime", "Slime", "Slime", 20, "_AtkDistance"),     # 10 images, types 3 et 4
-            **charger_projectiles("basilic", "Basilisk", "sprAtkBasilisk", 18),       # 8 images
-            **charger_projectiles("fantome", "Fantômes", "sprAtkGhost", 15),           # 4 images
-            # Laser chargé du fantôme 3 : sprAtkGhost3Charge.png, _2 à _12 -> "fantome_charge3", "_2"…
-            **charger_projectiles("fantome_charge", "Fantômes", "sprAtkGhost", 15, "Charge"),   # 4 images
-            **charger_projectiles("squelette", "Squelettes", "Skeleton", 10, "_AtkDistance"),   # 4 images, types 3 et 4
-            **charger_projectiles("minotaure", "Minotaure", "Minotaure", 15, "_AtkDistance"),   # 4 images, types 2 et 3
-            **charger_projectiles("dragon", "Dragon", "sprFirebolt", 15),             # 4 images
-            # Traînée de flammes du dragon, 4 images par fichier, à l'horizontale
-            # et en diagonale montante « / » (la descendante est la même, tournée
-            # par le code : voir AttaqueDistance.preparer_images).
-            #   phase 1 : sprAtkDragonTrainee[_2.._10] (54 × 22) -> "dragon_trainee1", "_2"…
-            #             sprAtkDragonTraineeDiagHaut[_k] (47 × 16) -> "dragon_trainee_diag1"…
-            #   phase 2 : sprAtkDragon2Trainee[_2.._16] (82 × 50) -> "dragon_trainee2", "_2"…
-            #             sprAtkDragon2TraineeDiagHaut[_k] (83 × 16) -> "dragon_trainee_diag2"…
-            # Le numéro de phase est placé avant « Trainee » : il sert de numéro de type.
+            **charger_projectiles("slime", "Slime", "Slime", 20, "_AtkDistance"),
+            **charger_projectiles("basilic", "Basilisk", "sprAtkBasilisk", 18),
+            **charger_projectiles("fantome", "Fantômes", "sprAtkGhost", 15),
+            **charger_projectiles("fantome_charge", "Fantômes", "sprAtkGhost", 15, "Charge"),
+            **charger_projectiles("squelette", "Squelettes", "Skeleton", 10, "_AtkDistance"),
+            **charger_projectiles("minotaure", "Minotaure", "Minotaure", 15, "_AtkDistance"),
+            **charger_projectiles("dragon", "Dragon", "sprFirebolt", 15),
+            # Traînées du dragon : leur largeur change d'une phase à l'autre, pas leur nombre d'images.
             **charger_projectiles("dragon_trainee", "Dragon", "sprAtkDragon", suffixe="Trainee",
                                   nombre_images=4),
             **charger_projectiles("dragon_trainee_diag", "Dragon", "sprAtkDragon", suffixe="TraineeDiagHaut",
                                   nombre_images=4),
-            # Couteau lancé par le joueur : 4 images, pointe vers la droite
-            # (24 × 11 depuis la version détaillée du 27/11). On donne le
-            # NOMBRE d'images : la largeur s'en déduit, même si on le redessine.
-            # Un couteau par armure, rangé dans le dossier de l'armure :
-            # "couteau" (armure normale), "couteau_anthracite", "couteau_doree".
+            # Couteaux et tirs spéciaux du joueur, une série par armure (voir cle_armure)
             **{"couteau" + cle_armure(armure): planche_joueur(dossier, couteau, 4, ECHELLE_COUTEAUX)
                for armure, (dossier, _, couteau) in ARMURES.items()},
-            # Tirs spéciaux du joueur (voir tirs_speciaux.py), à la taille du
-            # dessin (comme le chevalier), UNE SÉRIE PAR ARMURE (IMAGES_TIRS_SPECIAUX,
-            # plus haut) : "couteau_comete" (normale), "couteau_comete_anthracite",
-            # "couteau_comete_doree"…
             **{cle + cle_armure(armure): planche_joueur(dossier, fichier.replace(".png", f"{suffixe}.png"), nombre)
                for armure, (dossier, suffixe, _) in ARMURES.items()
                for cle, (fichier, nombre) in IMAGES_TIRS_SPECIAUX.items()},
